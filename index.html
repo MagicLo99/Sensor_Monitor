@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IoT Sensor Dashboard</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f9;
+            margin: 20px;
+            color: #333;
+        }
+        .container {
+            max-width: 800px;
+            margin: auto;
+            background: #fff;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #007bff;
+            margin-bottom: 30px;
+        }
+        .sensor-card {
+            background: #e9ecef;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-left: 5px solid #007bff;
+        }
+        .sensor-value {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #28a745;
+        }
+        .status-ok { color: green; font-weight: bold; }
+        .status-error { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>IoT Sensor Monitor</h1>
+
+        <div class="sensor-card">
+            <span>Temperature:</span>
+            <span id="temperature" class="sensor-value">--</span>
+        </div>
+
+        <div class="sensor-card">
+            <span>Pressure:</span>
+            <span id="pressure" class="sensor-value">--</span>
+        </div>
+
+        <div class="sensor-card">
+            <span>Status:</span>
+            <span id="status" class="sensor-value status-ok">--</span>
+        </div>
+    </div>
+
+    <script>
+        const apiUrl = 'http://localhost:3000/api/sensors';
+
+        async function fetchSensorData() {
+            try {
+                const response = await fetch(apiUrl);
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const data = await response.json();
+                updateDashboard(data);
+            } catch (error) {
+                console.error("Error fetching data:", error);
+                document.getElementById('temperature').textContent = 'Error';
+                document.getElementById('pressure').textContent = 'Error';
+                document.getElementById('status').textContent = 'Connection Failed';
+                document.getElementById('status').className = 'sensor-value status-error';
+            }
+        }
+
+        function updateDashboard(data) {
+            document.getElementById('temperature').textContent = `${data.temperature}°C`;
+            document.getElementById('pressure').textContent = `${data.pressure} kPa`;
+            
+            const statusElement = document.getElementById('status');
+            statusElement.textContent = data.status;
+            
+            // Update status class based on value
+            if (data.status === 'OK') {
+                statusElement.className = 'sensor-value status-ok';
+            } else {
+                statusElement.className = 'sensor-value status-error';
+            }
+        }
+
+        // Fetch data every 2 seconds
+        const intervalId = setInterval(fetchSensorData, 2000);
+
+        // Initial fetch
+        fetchSensorData();
+    </script>
+</body>
+</html>

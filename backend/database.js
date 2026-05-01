@@ -1,0 +1,297 @@
+const sqlite3 = require('sqlite3').verbose();
+const path = require('path');
+
+const dbPath = path.resolve(__dirname, 'sensors.db');
+
+const db = new sqlite3.Database(dbPath, (err) => {
+    if (err) {
+        console.error('Error opening database', err.message);
+    } else {
+        console.log('Connected to the SQLite database.');
+        
+        // Create table for sensor configurations
+        db.run(`CREATE TABLE IF NOT EXISTS sensors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            protocol TEXT NOT NULL, -- 'TCP' or 'RTU'
+            ip TEXT,
+            port INTEGER,
+            comPort TEXT,
+            baudRate INTEGER,
+            slaveId INTEGER NOT NULL,
+            registerAddress INTEGER NOT NULL,
+            registerCount INTEGER NOT NULL,
+            registerType TEXT NOT NULL, -- 'holding' or 'input'
+            status TEXT DEFAULT 'disconnected',
+            dataType TEXT DEFAULT 'Int16',
+            multiplier REAL DEFAULT 1.0,
+            unit TEXT DEFAULT '',
+            refreshRate INTEGER DEFAULT 1000,
+            isOneBased INTEGER DEFAULT 0,
+            isActive INTEGER DEFAULT 1,
+            formula TEXT,
+            ucl REAL,
+            lcl REAL
+        )`, (err) => {
+            if (!err) {
+                // Try adding columns for existing databases
+                db.run(`ALTER TABLE sensors ADD COLUMN dataType TEXT DEFAULT 'Int16'`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN multiplier REAL DEFAULT 1.0`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN unit TEXT DEFAULT ''`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN refreshRate INTEGER DEFAULT 1000`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN isOneBased INTEGER DEFAULT 0`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN isActive INTEGER DEFAULT 1`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN formula TEXT`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN ucl REAL`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN lcl REAL`, () => {});
+            }
+        });
+
+        // Create table for general settings
+        db.run(`CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )`, (err) => {
+            if (!err) {
+                // Initialize default settings
+                const defaults = [
+                    ['questdb_host', '192.168.1.250'],
+                    ['questdb_port', '9000'],
+                    ['questdb_user', 'admin'],
+                    ['questdb_pass', 'quest'],
+                    ['dashboard_refresh_interval', '5']
+                ];
+                
+                defaults.forEach(([key, val]) => {
+                    db.run(`INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`, [key, val]);
+                });
+            }
+        });
+
+        // Create table for automation flows
+        db.run(`CREATE TABLE IF NOT EXISTS flows (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            enabled INTEGER DEFAULT 1,
+            trigger_sensor_id INTEGER,
+            condition_operator TEXT,
+            condition_value REAL,
+            action_sensor_id INTEGER NOT NULL,
+            action_type TEXT NOT NULL,
+            action_value REAL NOT NULL,
+            last_triggered TEXT,
+            description TEXT,
+            conditions_json TEXT,
+            logic_operator TEXT DEFAULT 'AND'
+        )`, () => {
+            // Add new columns if upgrading from old schema
+            db.run(`ALTER TABLE flows ADD COLUMN conditions_json TEXT`, () => {});
+            db.run(`ALTER TABLE flows ADD COLUMN logic_operator TEXT DEFAULT 'AND'`, () => {});
+        });
+    }
+});
+
+function getSensors(callback) {
+    db.all(`SELECT * FROM sensors`, [], (err, rows) => {
+        if (err) {
+            callback(err, null);
+            return;
+        }
+        callback(null, rows);
+    });
+}
+
+function addSensor(sensor, callback) {
+    const sql = `INSERT INTO sensors 
+                 (name, protocol, ip, port, comPort, baudRate, slaveId, registerAddress, registerCount, registerType, dataType, multiplier, unit, refreshRate, isOneBased, isActive, formula, ucl, lcl)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    const params = [
+        sensor.name, 
+        sensor.protocol, 
+        sensor.ip, 
+        sensor.port, 
+        sensor.comPort, 
+        sensor.baudRate, 
+        sensor.slaveId, 
+        sensor.registerAddress, 
+        sensor.registerCount,
+        sensor.registerType,
+        sensor.dataType || 'Int16',
+        sensor.multiplier || 1.0,
+        sensor.unit || '',
+        sensor.refreshRate || 1000,
+        sensor.isOneBased ? 1 : 0,
+        sensor.isActive === false ? 0 : 1,
+        sensor.formula || '',
+        sensor.ucl !== undefined ? sensor.ucl : null,
+        sensor.lcl !== undefined ? sensor.lcl : null
+    ];
+    
+    db.run(sql, params, function(err) {
+        if (err) {
+            callback(err, null);
+            return;
+        }
+        callback(null, this.lastID);
+    });
+}
+
+function deleteSensor(id, callback) {
+    db.run(`DELETE FROM sensors WHERE id = ?`, id, function(err) {
+        callback(err, this.changes);
+    });
+}
+
+function updateSensor(id, sensor, callback) {
+    const sql = `UPDATE sensors SET 
+                 name = ?, protocol = ?, ip = ?, port = ?, comPort = ?, baudRate = ?, slaveId = ?, registerAddress = ?, registerCount = ?, registerType = ?, dataType = ?, multiplier = ?, unit = ?, refreshRate = ?, isOneBased = ?, isActive = ?, formula = ?, ucl = ?, lcl = ?
+                 WHERE id = ?`;
+    const params = [
+        sensor.name, 
+        sensor.protocol, 
+        sensor.ip, 
+        sensor.port, 
+        sensor.comPort, 
+        sensor.baudRate, 
+        sensor.slaveId, 
+        sensor.registerAddress, 
+        sensor.registerCount,
+        sensor.registerType,
+        sensor.dataType || 'Int16',
+        sensor.multiplier || 1.0,
+        sensor.unit || '',
+        sensor.refreshRate || 1000,
+        sensor.isOneBased ? 1 : 0,
+        sensor.isActive === false ? 0 : 1,
+        sensor.formula || '',
+        sensor.ucl !== undefined ? sensor.ucl : null,
+        sensor.lcl !== undefined ? sensor.lcl : null,
+        id
+    ];
+    
+    db.run(sql, params, function(err) {
+        callback(err, this.changes);
+    });
+}
+
+function updateSensorStatus(id, status) {
+    db.run(`UPDATE sensors SET status = ? WHERE id = ?`, [status, id], (err) => {
+        if (err) console.error('Error updating status:', err.message);
+    });
+}
+
+function toggleSensorActive(id, isActive, callback) {
+    db.run(`UPDATE sensors SET isActive = ? WHERE id = ?`, [isActive ? 1 : 0, id], function(err) {
+        callback(err, this.changes);
+    });
+}
+
+function getDbConfig(callback) {
+    db.all(`SELECT * FROM settings WHERE key LIKE 'questdb_%' OR key = 'dashboard_refresh_interval'`, [], (err, rows) => {
+        if (err) return callback(err);
+        const config = {};
+        rows.forEach(row => {
+            const key = row.key.startsWith('questdb_') ? row.key.replace('questdb_', '') : row.key;
+            config[key] = row.value;
+        });
+        callback(null, config);
+    });
+}
+
+function updateDbConfig(config, callback) {
+    const queries = Object.entries(config).map(([key, val]) => {
+        const dbKey = ['host', 'port', 'user', 'pass'].includes(key) ? `questdb_${key}` : key;
+        return new Promise((resolve, reject) => {
+            db.run(`UPDATE settings SET value = ? WHERE key = ?`, [val, dbKey], function(err) {
+                if (err) reject(err);
+                else resolve();
+            });
+        });
+    });
+
+    Promise.all(queries)
+        .then(() => callback(null))
+        .catch(err => callback(err));
+}
+
+function getFlows(callback) {
+    db.all(`SELECT * FROM flows ORDER BY id ASC`, [], (err, rows) => {
+        if (err) return callback(err);
+        callback(null, rows);
+    });
+}
+
+function addFlow(flow, callback) {
+    const sql = `INSERT INTO flows (name, enabled, trigger_sensor_id, condition_operator, condition_value, action_sensor_id, action_type, action_value, description, conditions_json, logic_operator)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    const conditions = flow.conditions || [];
+    // Backward compat: also fill legacy columns from first condition
+    const firstCond = conditions[0] || {};
+    db.run(sql, [
+        flow.name,
+        flow.enabled !== false ? 1 : 0,
+        firstCond.sensor_id || flow.trigger_sensor_id || null,
+        firstCond.operator || flow.condition_operator || null,
+        firstCond.value !== undefined ? firstCond.value : (flow.condition_value || null),
+        flow.action_sensor_id,
+        flow.action_type,
+        flow.action_value,
+        flow.description || '',
+        JSON.stringify(conditions),
+        flow.logic_operator || 'AND'
+    ], function(err) {
+        if (err) return callback(err);
+        callback(null, this.lastID);
+    });
+}
+
+function updateFlow(id, flow, callback) {
+    const sql = `UPDATE flows SET name=?, enabled=?, trigger_sensor_id=?, condition_operator=?, condition_value=?, action_sensor_id=?, action_type=?, action_value=?, description=?, conditions_json=?, logic_operator=? WHERE id=?`;
+    const conditions = flow.conditions || [];
+    const firstCond = conditions[0] || {};
+    db.run(sql, [
+        flow.name,
+        flow.enabled !== false ? 1 : 0,
+        firstCond.sensor_id || flow.trigger_sensor_id || null,
+        firstCond.operator || flow.condition_operator || null,
+        firstCond.value !== undefined ? firstCond.value : (flow.condition_value || null),
+        flow.action_sensor_id,
+        flow.action_type,
+        flow.action_value,
+        flow.description || '',
+        JSON.stringify(conditions),
+        flow.logic_operator || 'AND',
+        id
+    ], function(err) {
+        callback(err, this.changes);
+    });
+}
+
+function deleteFlow(id, callback) {
+    db.run(`DELETE FROM flows WHERE id = ?`, id, function(err) {
+        callback(err, this.changes);
+    });
+}
+
+function toggleFlow(id, enabled, callback) {
+    db.run(`UPDATE flows SET enabled = ? WHERE id = ?`, [enabled ? 1 : 0, id], function(err) {
+        callback(err, this.changes);
+    });
+}
+
+module.exports = {
+    db,
+    getSensors,
+    addSensor,
+    deleteSensor,
+    updateSensor,
+    updateSensorStatus,
+    toggleSensorActive,
+    getDbConfig,
+    updateDbConfig,
+    getFlows,
+    addFlow,
+    updateFlow,
+    deleteFlow,
+    toggleFlow
+};
