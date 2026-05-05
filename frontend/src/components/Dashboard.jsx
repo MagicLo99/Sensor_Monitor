@@ -1,8 +1,10 @@
-import React from 'react';
-import { Activity } from 'lucide-react';
+import React, { useState } from 'react';
+import { Activity, Info, X, ShieldAlert, CheckCircle2, WifiOff, AlertCircle, AlertTriangle, Power } from 'lucide-react';
 import { LineChart, Line, YAxis, ResponsiveContainer } from 'recharts';
 
-function Dashboard({ sensors, sensorData, onEditSensor, onViewDetails }) {
+function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onViewDetails }) {
+  const [showRemedialId, setShowRemedialId] = useState(null);
+
   if (sensors.length === 0) {
     return (
       <div className="card empty-state">
@@ -21,6 +23,7 @@ function Dashboard({ sensors, sensorData, onEditSensor, onViewDetails }) {
         const value = latestPoint ? latestPoint.value : '--';
         const isConnected = sensor.status === 'connected' && (sensor.isActive === 1 || sensor.isActive === true);
         const isActive = sensor.isActive === 1 || sensor.isActive === true;
+        const activeWarning = activeWarnings.find(w => w.sensor_id === sensor.id);
 
         let displayValue = value;
         const isBoolean = sensor.registerType === 'coil' || sensor.registerType === 'discrete';
@@ -45,7 +48,8 @@ function Dashboard({ sensors, sensorData, onEditSensor, onViewDetails }) {
         }));
 
         const isOutOfBounds = (sensor.ucl !== null && sensor.ucl !== undefined && sensor.ucl !== '' && value > sensor.ucl) || 
-                             (sensor.lcl !== null && sensor.lcl !== undefined && sensor.lcl !== '' && value < sensor.lcl);
+                             (sensor.lcl !== null && sensor.lcl !== undefined && sensor.lcl !== '' && value < sensor.lcl) ||
+                             !!activeWarning;
 
         return (
           <div 
@@ -54,9 +58,54 @@ function Dashboard({ sensors, sensorData, onEditSensor, onViewDetails }) {
             style={{ 
               opacity: isActive ? 1 : 0.7,
               border: isOutOfBounds ? '1px solid var(--danger)' : '1px solid var(--glass-border)',
-              boxShadow: isOutOfBounds ? '0 0 20px rgba(239, 68, 68, 0.2)' : '0 8px 32px 0 rgba(0, 0, 0, 0.2)'
+              boxShadow: isOutOfBounds ? '0 0 20px rgba(239, 68, 68, 0.2)' : '0 8px 32px 0 rgba(0, 0, 0, 0.2)',
+              position: 'relative',
+              overflow: 'hidden'
             }}
           >
+            {/* Remedial Guide Overlay */}
+            {showRemedialId === sensor.id && (
+              <div style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                background: 'rgba(15, 23, 42, 0.95)',
+                backdropFilter: 'blur(8px)',
+                zIndex: 10,
+                padding: '1.5rem',
+                display: 'flex',
+                flexDirection: 'column',
+                animation: 'fadeIn 0.2s ease'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                  <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--accent)' }}>
+                    <ShieldAlert size={18} />
+                    Remedial Action
+                  </h4>
+                  <button 
+                    onClick={(e) => { e.stopPropagation(); setShowRemedialId(null); }}
+                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+                <div style={{ 
+                  flex: 1, 
+                  overflowY: 'auto', 
+                  fontSize: '0.9rem', 
+                  lineHeight: '1.6',
+                  padding: '1rem',
+                  background: 'rgba(255,255,255,0.03)',
+                  borderRadius: '8px',
+                  border: '1px dashed rgba(255,255,255,0.1)'
+                }}>
+                  {sensor.remedial_action || "No remedial action defined for this sensor. Please update sensor configuration."}
+                </div>
+              </div>
+            )}
+
             <div className="sensor-header">
               <div 
                 className="sensor-title"
@@ -67,9 +116,41 @@ function Dashboard({ sensors, sensorData, onEditSensor, onViewDetails }) {
                 {isActive && <span className={`live-indicator status-${sensor.status}`}></span>}
                 {sensor.name}
               </div>
-              <span className={`status-badge status-${isActive ? sensor.status : 'inactive'}`}>
-                {isActive ? sensor.status : 'inactive'}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                {isOutOfBounds && (
+                  <button 
+                    onClick={(e) => { e.stopPropagation(); setShowRemedialId(sensor.id); }}
+                    title="View Remedial Action Guide"
+                    style={{
+                      background: 'var(--danger)',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '4px',
+                      padding: '0.2rem 0.5rem',
+                      fontSize: '0.7rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.3rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Info size={12} /> GUIDE
+                  </button>
+                )}
+                <div className={`status-icon-display status-${isActive ? sensor.status : 'inactive'}`} title={isActive ? sensor.status : 'inactive'}>
+                  {(() => {
+                    const status = isActive ? sensor.status : 'inactive';
+                    switch (status) {
+                      case 'connected': return <CheckCircle2 size={18} />;
+                      case 'disconnected': return <WifiOff size={18} />;
+                      case 'error': return <AlertCircle size={18} />;
+                      case 'warning': return <AlertTriangle size={18} />;
+                      case 'inactive': return <Power size={18} />;
+                      default: return <Activity size={18} />;
+                    }
+                  })()}
+                </div>
+              </div>
             </div>
             
             <div 

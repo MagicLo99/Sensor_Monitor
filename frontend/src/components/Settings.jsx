@@ -21,7 +21,8 @@ function Settings({ sensors, onAddSensor, onUpdateSensor, onDeleteSensor, onTogg
     isActive: true,
     formula: '',
     ucl: '',
-    lcl: ''
+    lcl: '',
+    remedial_action: ''
   };
 
   const [formData, setFormData] = useState(defaultFormState);
@@ -91,7 +92,8 @@ function Settings({ sensors, onAddSensor, onUpdateSensor, onDeleteSensor, onTogg
       isActive: sensor.isActive === 1 || sensor.isActive === true,
       formula: sensor.formula || '',
       ucl: sensor.ucl !== null && sensor.ucl !== undefined ? sensor.ucl : '',
-      lcl: sensor.lcl !== null && sensor.lcl !== undefined ? sensor.lcl : ''
+      lcl: sensor.lcl !== null && sensor.lcl !== undefined ? sensor.lcl : '',
+      remedial_action: sensor.remedial_action || ''
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -301,6 +303,17 @@ function Settings({ sensors, onAddSensor, onUpdateSensor, onDeleteSensor, onTogg
           <div className="form-group">
             <label>LCL (Lower Limit)</label>
             <input type="number" step="any" name="lcl" className="form-control" value={formData.lcl} onChange={handleChange} placeholder="Optional" />
+          </div>
+          <div className="form-group" style={{ gridColumn: 'span 2' }}>
+            <label>Remedial Process Description</label>
+            <textarea 
+              name="remedial_action" 
+              className="form-control" 
+              value={formData.remedial_action} 
+              onChange={handleChange} 
+              placeholder="What to do when this sensor goes out of bounds..."
+              rows="2"
+            />
           </div>
         </div>
 

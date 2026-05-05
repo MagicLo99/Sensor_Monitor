@@ -10,6 +10,7 @@ class ModbusManager {
         this.rtuRefCount = {}; // Map of comPort to number of sensors using it
         this.intervals = {}; // Map of sensor ID to setInterval timer
         this.failCount = {}; // Map of sensor ID to consecutive failure count
+        this.activeWarnings = {}; // Map of sensor ID to true if an active warning is logged
     }
 
     async init() {
@@ -186,6 +187,9 @@ class ModbusManager {
             // Store in QuestDB
             questdb.insertData(sensor.id, sensor.name, finalValue);
 
+            // Check UCL/LCL Limits
+            this.checkLimits(sensor, finalValue);
+
         } catch (e) {
             this.handlePollError(sensor, e.message);
         }
@@ -203,6 +207,57 @@ class ModbusManager {
             console.warn(`Polling error for sensor ID ${id} (Attempt ${this.failCount[id]}): ${errorMessage}`);
             // Emit warning status for yellow light
             this.io.emit('sensor_status', { id, status: 'warning', error: errorMessage });
+        }
+    }
+
+    checkLimits(sensor, value) {
+        const ucl = sensor.ucl;
+        const lcl = sensor.lcl;
+        let isOutOfRange = false;
+        let message = '';
+
+        if (ucl !== null && ucl !== undefined && value > ucl) {
+            isOutOfRange = true;
+            message = `Value ${value} exceeded Upper Control Limit (${ucl})`;
+        } else if (lcl !== null && lcl !== undefined && value < lcl) {
+            isOutOfRange = true;
+            message = `Value ${value} dropped below Lower Control Limit (${lcl})`;
+        }
+
+        if (isOutOfRange) {
+            // Only log if not already in warning state to avoid spam
+            if (!this.activeWarnings[sensor.id]) {
+                this.activeWarnings[sensor.id] = true;
+                
+                const warningData = {
+                    sensor_id: sensor.id,
+                    sensor_name: sensor.name,
+                    value: value,
+                    ucl: ucl,
+                    lcl: lcl,
+                    message: message,
+                    remedial_action: sensor.remedial_action || 'No remedial action specified.'
+                };
+
+                db.addWarning(warningData, (err, id) => {
+                    if (!err) {
+                        warningData.id = id;
+                        warningData.timestamp = new Date().toISOString();
+                        warningData.status = 'active';
+                        this.io.emit('new_warning', warningData);
+                        console.log(`[Warning] Sensor ${sensor.name} (ID: ${sensor.id}): ${message}`);
+                    }
+                });
+            }
+        } else {
+            // If back in range, clear the active warning state
+            if (this.activeWarnings[sensor.id]) {
+                this.activeWarnings[sensor.id] = false;
+                // We don't automatically resolve the DB record, 
+                // but we allow a new warning to be triggered if it goes out again.
+                this.io.emit('warning_cleared', { sensor_id: sensor.id });
+                console.log(`[Status] Sensor ${sensor.name} (ID: ${sensor.id}) returned to normal range.`);
+            }
         }
     }
 

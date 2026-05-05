@@ -44,7 +44,25 @@ const db = new sqlite3.Database(dbPath, (err) => {
                 db.run(`ALTER TABLE sensors ADD COLUMN formula TEXT`, () => {});
                 db.run(`ALTER TABLE sensors ADD COLUMN ucl REAL`, () => {});
                 db.run(`ALTER TABLE sensors ADD COLUMN lcl REAL`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN remedial_action TEXT`, () => {});
             }
+        });
+
+        // Create table for warnings/alerts history
+        db.run(`CREATE TABLE IF NOT EXISTS warnings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sensor_id INTEGER NOT NULL,
+            sensor_name TEXT NOT NULL,
+            value REAL NOT NULL,
+            ucl REAL,
+            lcl REAL,
+            timestamp TEXT DEFAULT (datetime('now', 'localtime')),
+            message TEXT,
+            remedial_action TEXT,
+            status TEXT DEFAULT 'active' -- 'active' or 'resolved'
+        )`, () => {
+            // Check if status column exists (for older versions)
+            db.run(`ALTER TABLE warnings ADD COLUMN status TEXT DEFAULT 'active'`, () => {});
         });
 
         // Create table for general settings
@@ -103,8 +121,8 @@ function getSensors(callback) {
 
 function addSensor(sensor, callback) {
     const sql = `INSERT INTO sensors 
-                 (name, protocol, ip, port, comPort, baudRate, slaveId, registerAddress, registerCount, registerType, dataType, multiplier, unit, refreshRate, isOneBased, isActive, formula, ucl, lcl)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+                 (name, protocol, ip, port, comPort, baudRate, slaveId, registerAddress, registerCount, registerType, dataType, multiplier, unit, refreshRate, isOneBased, isActive, formula, ucl, lcl, remedial_action)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
     const params = [
         sensor.name, 
         sensor.protocol, 
@@ -124,7 +142,8 @@ function addSensor(sensor, callback) {
         sensor.isActive === false ? 0 : 1,
         sensor.formula || '',
         sensor.ucl !== undefined ? sensor.ucl : null,
-        sensor.lcl !== undefined ? sensor.lcl : null
+        sensor.lcl !== undefined ? sensor.lcl : null,
+        sensor.remedial_action || ''
     ];
     
     db.run(sql, params, function(err) {
@@ -144,7 +163,7 @@ function deleteSensor(id, callback) {
 
 function updateSensor(id, sensor, callback) {
     const sql = `UPDATE sensors SET 
-                 name = ?, protocol = ?, ip = ?, port = ?, comPort = ?, baudRate = ?, slaveId = ?, registerAddress = ?, registerCount = ?, registerType = ?, dataType = ?, multiplier = ?, unit = ?, refreshRate = ?, isOneBased = ?, isActive = ?, formula = ?, ucl = ?, lcl = ?
+                 name = ?, protocol = ?, ip = ?, port = ?, comPort = ?, baudRate = ?, slaveId = ?, registerAddress = ?, registerCount = ?, registerType = ?, dataType = ?, multiplier = ?, unit = ?, refreshRate = ?, isOneBased = ?, isActive = ?, formula = ?, ucl = ?, lcl = ?, remedial_action = ?
                  WHERE id = ?`;
     const params = [
         sensor.name, 
@@ -166,6 +185,7 @@ function updateSensor(id, sensor, callback) {
         sensor.formula || '',
         sensor.ucl !== undefined ? sensor.ucl : null,
         sensor.lcl !== undefined ? sensor.lcl : null,
+        sensor.remedial_action || '',
         id
     ];
     
@@ -279,6 +299,77 @@ function toggleFlow(id, enabled, callback) {
     });
 }
 
+// --- Warnings Functions ---
+
+function getWarnings(options = {}, callback) {
+    let sql = `SELECT * FROM warnings`;
+    const params = [];
+    const conditions = [];
+
+    if (options.startDate && options.endDate) {
+        conditions.push(`timestamp BETWEEN ? AND ?`);
+        params.push(options.startDate, options.endDate);
+    } else if (options.startDate) {
+        conditions.push(`timestamp >= ?`);
+        params.push(options.startDate);
+    } else if (options.endDate) {
+        conditions.push(`timestamp <= ?`);
+        params.push(options.endDate);
+    }
+
+    if (conditions.length > 0) {
+        sql += ` WHERE ` + conditions.join(' AND ');
+    }
+
+    sql += ` ORDER BY timestamp DESC`;
+    
+    if (options.limit) {
+        sql += ` LIMIT ?`;
+        params.push(options.limit);
+    } else {
+        sql += ` LIMIT 500`;
+    }
+
+    db.all(sql, params, (err, rows) => {
+        callback(err, rows);
+    });
+}
+
+function getActiveWarnings(callback) {
+    db.all(`SELECT * FROM warnings WHERE status = 'active' ORDER BY timestamp DESC`, [], (err, rows) => {
+        callback(err, rows);
+    });
+}
+
+function addWarning(warning, callback) {
+    const sql = `INSERT INTO warnings (sensor_id, sensor_name, value, ucl, lcl, message, remedial_action, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`;
+    const params = [
+        warning.sensor_id,
+        warning.sensor_name,
+        warning.value,
+        warning.ucl,
+        warning.lcl,
+        warning.message,
+        warning.remedial_action
+    ];
+    db.run(sql, params, function(err) {
+        if (callback) callback(err, this ? this.lastID : null);
+    });
+}
+
+function resolveWarning(id, callback) {
+    db.run(`UPDATE warnings SET status = 'resolved' WHERE id = ?`, [id], function(err) {
+        if (callback) callback(err, this ? this.changes : null);
+    });
+}
+
+function resolveAllWarningsForSensor(sensorId, callback) {
+    db.run(`UPDATE warnings SET status = 'resolved' WHERE sensor_id = ? AND status = 'active'`, [sensorId], function(err) {
+        if (callback) callback(err, this ? this.changes : null);
+    });
+}
+
 module.exports = {
     db,
     getSensors,
@@ -293,5 +384,10 @@ module.exports = {
     addFlow,
     updateFlow,
     deleteFlow,
-    toggleFlow
+    toggleFlow,
+    getWarnings,
+    getActiveWarnings,
+    addWarning,
+    resolveWarning,
+    resolveAllWarningsForSensor
 };

@@ -5,6 +5,7 @@ import Settings from './components/Settings';
 import SensorDetails from './components/SensorDetails';
 import SystemSetup from './components/SystemSetup';
 import FlowEditor from './components/FlowEditor';
+import WarningHistory from './components/WarningHistory';
 import io from 'socket.io-client';
 
 function App() {
@@ -15,6 +16,7 @@ function App() {
   const [refreshInterval, setRefreshInterval] = useState(5);
   const [logs, setLogs] = useState([]);
   const [isLogsExpanded, setIsLogsExpanded] = useState(false);
+  const [activeWarnings, setActiveWarnings] = useState([]);
 
   const fetchSensors = async () => {
     try {
@@ -38,6 +40,11 @@ function App() {
         }
       })
       .catch(err => console.error("Failed to fetch system config", err));
+
+    fetch('http://localhost:3000/api/warnings/active')
+      .then(res => res.json())
+      .then(data => setActiveWarnings(data))
+      .catch(err => console.error("Failed to fetch active warnings", err));
 
     // Setup WebSocket
     const newSocket = io('http://localhost:3000');
@@ -76,6 +83,21 @@ function App() {
         delete newData[msg.id];
         return newData;
       });
+    });
+
+    newSocket.on('new_warning', (warning) => {
+      setActiveWarnings(prev => [warning, ...prev]);
+      // Use system logs to notify for now, could add a toast later
+      console.log(`[ALERT] ${warning.sensor_name}: ${warning.message}`);
+    });
+
+    newSocket.on('warning_resolved', (msg) => {
+      setActiveWarnings(prev => prev.filter(w => w.id !== msg.id));
+    });
+
+    newSocket.on('warning_cleared', (msg) => {
+      // This is just the "in-range" trigger, we don't necessarily remove it from active UI
+      // unless we want it to disappear automatically. Let's keep it until resolved.
     });
 
     return () => newSocket.close();
@@ -195,6 +217,31 @@ function App() {
           >
             <Zap size={18} /> Flows
           </button>
+          <button 
+            className={currentView === 'warnings' ? 'primary' : ''} 
+            onClick={() => setCurrentView('warnings')}
+            style={{ position: 'relative' }}
+          >
+            <AlertTriangle size={18} color={activeWarnings.length > 0 ? "var(--danger)" : "inherit"} /> 
+            Warnings
+            {activeWarnings.length > 0 && (
+              <span className="badge danger" style={{ 
+                position: 'absolute', 
+                top: '-8px', 
+                right: '-8px', 
+                fontSize: '0.65rem',
+                minWidth: '18px',
+                height: '18px',
+                padding: '0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: '50%'
+              }}>
+                {activeWarnings.length}
+              </span>
+            )}
+          </button>
         </div>
       </header>
 
@@ -203,6 +250,7 @@ function App() {
           <Dashboard 
             sensors={sensors} 
             sensorData={sensorData} 
+            activeWarnings={activeWarnings}
             logs={logs}
             onEditSensor={handleEditSensor} 
             onViewDetails={handleViewDetails}
@@ -216,6 +264,8 @@ function App() {
           <SystemSetup />
         ) : currentView === 'flows' ? (
           <FlowEditor sensorData={sensorData} />
+        ) : currentView === 'warnings' ? (
+          <WarningHistory />
         ) : (
           <Settings 
             sensors={sensors} 

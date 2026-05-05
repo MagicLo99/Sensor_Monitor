@@ -275,6 +275,35 @@ app.post('/api/flows/:id/toggle', (req, res) => {
     });
 });
 
+// --- Warnings API ---
+app.get('/api/warnings', (req, res) => {
+    const options = {
+        startDate: req.query.start,
+        endDate: req.query.end,
+        limit: req.query.limit ? parseInt(req.query.limit) : 500
+    };
+    db.getWarnings(options, (err, warnings) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json(warnings);
+    });
+});
+
+app.get('/api/warnings/active', (req, res) => {
+    db.getActiveWarnings((err, warnings) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json(warnings);
+    });
+});
+
+app.post('/api/warnings/:id/resolve', (req, res) => {
+    const id = parseInt(req.params.id);
+    db.resolveWarning(id, (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        io.emit('warning_resolved', { id });
+        res.json({ message: 'Warning resolved' });
+    });
+});
+
 io.on('connection', (socket) => {
     console.log('Frontend client connected');
     socket.on('disconnect', () => {

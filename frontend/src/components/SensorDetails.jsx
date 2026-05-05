@@ -28,9 +28,9 @@ function SensorDetails({ sensor, onBack }) {
         if (mode === 'predefined') {
             url += `?range=${timeRange}`;
         } else if (mode === 'custom' && customStart && customEnd) {
-            const startIso = customStart.toISOString();
-            const endIso = customEnd.toISOString();
-            url += `?start=${startIso}&end=${endIso}`;
+            const startStr = customStart.toLocaleDateString('en-CA') + ' ' + customStart.toLocaleTimeString('en-GB');
+            const endStr = customEnd.toLocaleDateString('en-CA') + ' ' + customEnd.toLocaleTimeString('en-GB');
+            url += `?start=${startStr}&end=${endStr}`;
         } else {
             return;
         }
