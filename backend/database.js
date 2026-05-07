@@ -73,16 +73,23 @@ const db = new sqlite3.Database(dbPath, (err) => {
             if (!err) {
                 // Initialize default settings
                 const defaults = [
-                    ['questdb_host', '192.168.1.250'],
+                    ['questdb_host', ''],
                     ['questdb_port', '9000'],
                     ['questdb_user', 'admin'],
                     ['questdb_pass', 'quest'],
-                    ['dashboard_refresh_interval', '5']
+                    ['mqtt_host', ''],
+                    ['mqtt_port', '1883'],
+                    ['mqtt_user', ''],
+                    ['mqtt_pass', ''],
+                    ['mqtt_topic', 'sensors']
                 ];
                 
                 defaults.forEach(([key, val]) => {
                     db.run(`INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`, [key, val]);
                 });
+
+                // Clear legacy default IP if it exists
+                db.run(`UPDATE settings SET value = NULL WHERE key = 'questdb_host' AND value = '192.168.1.250'`);
             }
         });
 
@@ -106,6 +113,19 @@ const db = new sqlite3.Database(dbPath, (err) => {
             db.run(`ALTER TABLE flows ADD COLUMN conditions_json TEXT`, () => {});
             db.run(`ALTER TABLE flows ADD COLUMN logic_operator TEXT DEFAULT 'AND'`, () => {});
         });
+
+        // Create table for HMI widgets
+        db.run(`CREATE TABLE IF NOT EXISTS hmi_widgets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sensor_id INTEGER,
+            type TEXT NOT NULL, -- 'value', 'label', 'indicator', 'gauge'
+            x REAL NOT NULL,
+            y REAL NOT NULL,
+            w REAL,
+            h REAL,
+            label_text TEXT,
+            settings_json TEXT -- Store color, font size, etc.
+        )`);
     }
 });
 
@@ -207,12 +227,14 @@ function toggleSensorActive(id, isActive, callback) {
 }
 
 function getDbConfig(callback) {
-    db.all(`SELECT * FROM settings WHERE key LIKE 'questdb_%' OR key = 'dashboard_refresh_interval'`, [], (err, rows) => {
+    db.all(`SELECT * FROM settings WHERE key LIKE 'questdb_%' OR key LIKE 'mqtt_%'`, [], (err, rows) => {
         if (err) return callback(err);
         const config = {};
         rows.forEach(row => {
-            const key = row.key.startsWith('questdb_') ? row.key.replace('questdb_', '') : row.key;
-            config[key] = row.value;
+            let key = row.key;
+            if (row.key.startsWith('questdb_')) key = row.key.replace('questdb_', 'questdb_'); // Keep prefix for clarity if we want
+            // Actually let's keep prefixes to avoid collision in the state
+            config[row.key] = row.value;
         });
         callback(null, config);
     });
@@ -220,9 +242,8 @@ function getDbConfig(callback) {
 
 function updateDbConfig(config, callback) {
     const queries = Object.entries(config).map(([key, val]) => {
-        const dbKey = ['host', 'port', 'user', 'pass'].includes(key) ? `questdb_${key}` : key;
         return new Promise((resolve, reject) => {
-            db.run(`UPDATE settings SET value = ? WHERE key = ?`, [val, dbKey], function(err) {
+            db.run(`UPDATE settings SET value = ? WHERE key = ?`, [val, key], function(err) {
                 if (err) reject(err);
                 else resolve();
             });
@@ -306,7 +327,16 @@ function getWarnings(options = {}, callback) {
     const params = [];
     const conditions = [];
 
-    if (options.startDate && options.endDate) {
+    if (options.range && options.range !== 'all') {
+        let interval = '-24 hours';
+        if (options.range === '1h') interval = '-1 hour';
+        else if (options.range === '6h') interval = '-6 hours';
+        else if (options.range === '24h') interval = '-24 hours';
+        else if (options.range === '7d') interval = '-7 days';
+        
+        conditions.push(`timestamp >= datetime('now', 'localtime', ?)`);
+        params.push(interval);
+    } else if (options.startDate && options.endDate) {
         conditions.push(`timestamp BETWEEN ? AND ?`);
         params.push(options.startDate, options.endDate);
     } else if (options.startDate) {
@@ -326,12 +356,57 @@ function getWarnings(options = {}, callback) {
     if (options.limit) {
         sql += ` LIMIT ?`;
         params.push(options.limit);
+        
+        if (options.offset !== undefined) {
+            sql += ` OFFSET ?`;
+            params.push(options.offset);
+        }
     } else {
         sql += ` LIMIT 500`;
     }
 
+    console.log('[Debug] getWarnings SQL:', sql, 'Params:', JSON.stringify(params));
     db.all(sql, params, (err, rows) => {
+        if (err) console.error('[Debug] getWarnings Error:', err);
+        else console.log('[Debug] getWarnings Rows:', rows.length);
         callback(err, rows);
+    });
+}
+
+function getWarningsCount(options = {}, callback) {
+    let sql = `SELECT COUNT(*) as count FROM warnings`;
+    const params = [];
+    const conditions = [];
+
+    if (options.range && options.range !== 'all') {
+        let interval = '-24 hours';
+        if (options.range === '1h') interval = '-1 hour';
+        else if (options.range === '6h') interval = '-6 hours';
+        else if (options.range === '24h') interval = '-24 hours';
+        else if (options.range === '7d') interval = '-7 days';
+        
+        conditions.push(`timestamp >= datetime('now', 'localtime', ?)`);
+        params.push(interval);
+    } else if (options.startDate && options.endDate) {
+        conditions.push(`timestamp BETWEEN ? AND ?`);
+        params.push(options.startDate, options.endDate);
+    } else if (options.startDate) {
+        conditions.push(`timestamp >= ?`);
+        params.push(options.startDate);
+    } else if (options.endDate) {
+        conditions.push(`timestamp <= ?`);
+        params.push(options.endDate);
+    }
+
+    if (conditions.length > 0) {
+        sql += ` WHERE ` + conditions.join(' AND ');
+    }
+
+    console.log('[Debug] getWarningsCount SQL:', sql, 'Params:', JSON.stringify(params));
+    db.get(sql, params, (err, row) => {
+        if (err) console.error('[Debug] getWarningsCount Error:', err);
+        else console.log('[Debug] getWarningsCount Result:', row ? row.count : 0);
+        callback(err, row ? row.count : 0);
     });
 }
 
@@ -359,14 +434,44 @@ function addWarning(warning, callback) {
 }
 
 function resolveWarning(id, callback) {
-    db.run(`UPDATE warnings SET status = 'resolved' WHERE id = ?`, [id], function(err) {
-        if (callback) callback(err, this ? this.changes : null);
+    db.get(`SELECT sensor_id FROM warnings WHERE id = ?`, [id], (err, row) => {
+        if (err || !row) return callback(err || new Error('Warning not found'));
+        const sensorId = row.sensor_id;
+        db.run(`UPDATE warnings SET status = 'resolved' WHERE id = ?`, [id], function(err) {
+            if (callback) callback(err, sensorId);
+        });
     });
 }
 
 function resolveAllWarningsForSensor(sensorId, callback) {
     db.run(`UPDATE warnings SET status = 'resolved' WHERE sensor_id = ? AND status = 'active'`, [sensorId], function(err) {
         if (callback) callback(err, this ? this.changes : null);
+    });
+}
+
+function getHmiWidgets(callback) {
+    db.all(`SELECT * FROM hmi_widgets`, [], (err, rows) => {
+        callback(err, rows);
+    });
+}
+
+function saveHmiWidgets(widgets, callback) {
+    // We clear and re-save for simplicity in layout management
+    db.run(`DELETE FROM hmi_widgets`, [], (err) => {
+        if (err) return callback(err);
+        
+        if (widgets.length === 0) return callback(null);
+        
+        const placeholder = widgets.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+        const sql = `INSERT INTO hmi_widgets (sensor_id, type, x, y, w, h, label_text, settings_json) VALUES ${placeholder}`;
+        const params = [];
+        widgets.forEach(w => {
+            params.push(w.sensor_id, w.type, w.x, w.y, w.w, w.h, w.label_text, w.settings_json);
+        });
+        
+        db.run(sql, params, function(err) {
+            callback(err);
+        });
     });
 }
 
@@ -389,5 +494,8 @@ module.exports = {
     getActiveWarnings,
     addWarning,
     resolveWarning,
-    resolveAllWarningsForSensor
+    resolveAllWarningsForSensor,
+    getWarningsCount,
+    getHmiWidgets,
+    saveHmiWidgets
 };

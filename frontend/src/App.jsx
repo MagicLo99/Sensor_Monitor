@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Activity, Settings as SettingsIcon, Terminal, ChevronUp, ChevronDown, AlertTriangle, Info, Database, Zap } from 'lucide-react';
+import { Activity, Settings as SettingsIcon, Terminal, ChevronUp, ChevronDown, AlertTriangle, Info, Database, Zap, Layout } from 'lucide-react';
 import Dashboard from './components/Dashboard';
 import Settings from './components/Settings';
 import SensorDetails from './components/SensorDetails';
 import SystemSetup from './components/SystemSetup';
 import FlowEditor from './components/FlowEditor';
 import WarningHistory from './components/WarningHistory';
+import HmiEditor from './components/HmiEditor';
 import io from 'socket.io-client';
 
 function App() {
@@ -13,7 +14,6 @@ function App() {
   const [sensors, setSensors] = useState([]);
   const [sensorData, setSensorData] = useState({});
   const [socket, setSocket] = useState(null);
-  const [refreshInterval, setRefreshInterval] = useState(5);
   const [logs, setLogs] = useState([]);
   const [isLogsExpanded, setIsLogsExpanded] = useState(false);
   const [activeWarnings, setActiveWarnings] = useState([]);
@@ -34,11 +34,6 @@ function App() {
     
     fetch('http://localhost:3000/api/config/db')
       .then(res => res.json())
-      .then(data => {
-        if (data.dashboard_refresh_interval) {
-          setRefreshInterval(parseInt(data.dashboard_refresh_interval));
-        }
-      })
       .catch(err => console.error("Failed to fetch system config", err));
 
     fetch('http://localhost:3000/api/warnings/active')
@@ -103,18 +98,7 @@ function App() {
     return () => newSocket.close();
   }, []);
 
-  useEffect(() => {
-    if (refreshInterval <= 0) return;
 
-    const intervalId = setInterval(() => {
-      // Only refresh if on dashboard or settings to avoid interrupting history view
-      if (currentView === 'dashboard' || currentView === 'settings') {
-        fetchSensors();
-      }
-    }, refreshInterval * 1000);
-
-    return () => clearInterval(intervalId);
-  }, [refreshInterval, currentView]);
 
   const [sensorToEdit, setSensorToEdit] = useState(null);
   const [sensorToView, setSensorToView] = useState(null);
@@ -183,7 +167,10 @@ function App() {
   };
 
   return (
-    <div className="app-container" style={{ paddingBottom: isLogsExpanded ? '280px' : '80px', transition: 'padding 0.3s ease' }}>
+    <div className="app-container" style={{
+      paddingBottom: currentView === 'hmi' ? (isLogsExpanded ? `${250 + 55 + 10}px` : `${45 + 55 + 10}px`) : (isLogsExpanded ? '280px' : '80px'),
+      transition: 'padding 0.3s ease'
+    }}>
       <header>
         <div className="logo">
           <Activity size={28} color="#60a5fa" />
@@ -218,11 +205,17 @@ function App() {
             <Zap size={18} /> Flows
           </button>
           <button 
+            className={currentView === 'hmi' ? 'primary' : ''} 
+            onClick={() => setCurrentView('hmi')}
+          >
+            <Layout size={18} /> Visual HMI
+          </button>
+          <button 
             className={currentView === 'warnings' ? 'primary' : ''} 
             onClick={() => setCurrentView('warnings')}
             style={{ position: 'relative' }}
           >
-            <AlertTriangle size={18} color={activeWarnings.length > 0 ? "var(--danger)" : "inherit"} /> 
+            <AlertTriangle size={18} /> 
             Warnings
             {activeWarnings.length > 0 && (
               <span className="badge danger" style={{ 
@@ -251,9 +244,10 @@ function App() {
             sensors={sensors} 
             sensorData={sensorData} 
             activeWarnings={activeWarnings}
-            logs={logs}
             onEditSensor={handleEditSensor} 
             onViewDetails={handleViewDetails}
+            onViewWarnings={() => setCurrentView('warnings')}
+            onToggleActive={handleToggleConnection}
           />
         ) : currentView === 'details' ? (
           <SensorDetails 
@@ -265,7 +259,9 @@ function App() {
         ) : currentView === 'flows' ? (
           <FlowEditor sensorData={sensorData} />
         ) : currentView === 'warnings' ? (
-          <WarningHistory />
+          <WarningHistory activeWarnings={activeWarnings} />
+        ) : currentView === 'hmi' ? (
+          <HmiEditor sensors={sensors} sensorData={sensorData} isLogsExpanded={isLogsExpanded} />
         ) : (
           <Settings 
             sensors={sensors} 

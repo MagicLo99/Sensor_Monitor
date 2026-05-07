@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Activity, Info, X, ShieldAlert, CheckCircle2, WifiOff, AlertCircle, AlertTriangle, Power } from 'lucide-react';
 import { LineChart, Line, YAxis, ResponsiveContainer } from 'recharts';
 
-function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onViewDetails }) {
+function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onViewDetails, onViewWarnings, onToggleActive }) {
   const [showRemedialId, setShowRemedialId] = useState(null);
 
   if (sensors.length === 0) {
@@ -16,7 +16,31 @@ function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onV
   }
 
   return (
-    <div className="dashboard-grid">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 0.5rem' }}>
+        <h2 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text-muted)' }}>Live Sensors</h2>
+        {activeWarnings.length > 0 && (
+          <button 
+            onClick={onViewWarnings}
+            style={{ 
+              background: 'rgba(239, 68, 68, 0.1)', 
+              color: 'var(--danger)', 
+              border: '1px solid rgba(239, 68, 68, 0.2)',
+              borderRadius: '20px',
+              padding: '0.4rem 1rem',
+              fontSize: '0.85rem',
+              fontWeight: '600',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              cursor: 'pointer'
+            }}
+          >
+            <AlertTriangle size={16} /> {activeWarnings.length} ACTIVE ALERTS
+          </button>
+        )}
+      </div>
+      <div className="dashboard-grid">
       {sensors.map(sensor => {
         const history = sensorData[sensor.id] || [];
         const latestPoint = history.length > 0 ? history[history.length - 1] : null;
@@ -47,9 +71,10 @@ function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onV
             chartValue: typeof item.value === 'boolean' ? (item.value ? 1 : 0) : item.value
         }));
 
-        const isOutOfBounds = (sensor.ucl !== null && sensor.ucl !== undefined && sensor.ucl !== '' && value > sensor.ucl) || 
-                             (sensor.lcl !== null && sensor.lcl !== undefined && sensor.lcl !== '' && value < sensor.lcl) ||
-                             !!activeWarning;
+        const isOutOfBounds = latestPoint ? (
+          (sensor.ucl !== null && sensor.ucl !== undefined && sensor.ucl !== '' && latestPoint.value > parseFloat(sensor.ucl)) ||
+          (sensor.lcl !== null && sensor.lcl !== undefined && sensor.lcl !== '' && latestPoint.value < parseFloat(sensor.lcl))
+        ) : false;
 
         return (
           <div 
@@ -121,23 +146,38 @@ function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onV
                   <button 
                     onClick={(e) => { e.stopPropagation(); setShowRemedialId(sensor.id); }}
                     title="View Remedial Action Guide"
+                    className="blink"
                     style={{
                       background: 'var(--danger)',
                       color: 'white',
                       border: 'none',
                       borderRadius: '4px',
-                      padding: '0.2rem 0.5rem',
-                      fontSize: '0.7rem',
+                      padding: '0.3rem 0.6rem',
+                      fontSize: '0.75rem',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.3rem',
-                      cursor: 'pointer'
+                      gap: '0.4rem',
+                      cursor: 'pointer',
+                      fontWeight: 'bold'
                     }}
                   >
-                    <Info size={12} /> GUIDE
+                    <AlertTriangle size={14} /> WARNING
                   </button>
                 )}
-                <div className={`status-icon-display status-${isActive ? sensor.status : 'inactive'}`} title={isActive ? sensor.status : 'inactive'}>
+                <button 
+                  onClick={(e) => { e.stopPropagation(); onToggleActive(sensor.id, !isActive); }}
+                  className={`status-icon-display status-${isActive ? sensor.status : 'inactive'}`} 
+                  title={isActive ? 'Click to Disconnect' : 'Click to Connect'}
+                  style={{ 
+                    border: 'none', 
+                    background: 'transparent', 
+                    cursor: 'pointer',
+                    padding: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
+                >
                   {(() => {
                     const status = isActive ? sensor.status : 'inactive';
                     switch (status) {
@@ -149,7 +189,7 @@ function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onV
                       default: return <Activity size={18} />;
                     }
                   })()}
-                </div>
+                </button>
               </div>
             </div>
             
@@ -169,6 +209,11 @@ function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onV
               >
                 {displayValue} {!isBoolean && <span style={{fontSize: '0.5em'}}>{sensor.unit}</span>}
               </div>
+              {latestPoint && (
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', opacity: 0.8, marginTop: '-0.2rem', marginBottom: '0.4rem' }}>
+                  Last update: {latestPoint.timeStr}
+                </div>
+              )}
               <div className="sensor-unit">
                 {getRegisterTypeName(sensor.registerType)} (Addr: {sensor.registerAddress})
               </div>
@@ -205,6 +250,7 @@ function Dashboard({ sensors, sensorData, activeWarnings = [], onEditSensor, onV
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

@@ -33,7 +33,6 @@ body {
 }
 
 .app-container {
-  max-width: 1200px;
   margin: 0 auto;
   padding: 2rem;
   display: flex;
@@ -205,9 +204,11 @@ button.danger:hover {
 }
 
 .status-icon-display {
-  padding: 0.4rem;
-  width: 32px;
-  height: 32px;
+  padding: 0;
+  width: auto;
+  height: auto;
+  background: transparent !important;
+  border: none !important;
 }
 
 .status-icon-display:hover {
@@ -493,4 +494,22 @@ input:checked + .slider:before {
 
 .slider.round:before {
   border-radius: 50%;
+}
+
+.drawer-toggle:hover {
+  background: var(--accent-hover) !important;
+  transform: scale(1.1);
+}
+
+.sensor-library-drawer {
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.2) !important;
+}
+
+.hmi-canvas {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  padding: 0 !important;
+}
+
+.hmi-canvas:hover {
+  transform: none !important;
 }

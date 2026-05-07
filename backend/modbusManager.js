@@ -1,6 +1,7 @@
 const ModbusRTU = require("modbus-serial");
 const db = require('./database');
 const questdb = require('./questdb');
+const mqttManager = require('./mqttManager');
 
 class ModbusManager {
     constructor(io) {
@@ -11,9 +12,24 @@ class ModbusManager {
         this.intervals = {}; // Map of sensor ID to setInterval timer
         this.failCount = {}; // Map of sensor ID to consecutive failure count
         this.activeWarnings = {}; // Map of sensor ID to true if an active warning is logged
+
+        // Initialize QuestDB
+        questdb.init();
+        // Initialize MQTT
+        mqttManager.init(this.io);
     }
 
     async init() {
+        // Initialize active warnings latch from DB
+        db.getActiveWarnings((err, warnings) => {
+            if (!err) {
+                warnings.forEach(w => {
+                    this.activeWarnings[w.sensor_id] = true;
+                });
+                console.log(`[ModbusManager] Resumed ${Object.keys(this.activeWarnings).length} active warning latch(es).`);
+            }
+        });
+
         db.getSensors(async (err, sensors) => {
             if (err) {
                 console.error("Failed to load sensors from DB:", err);
@@ -187,6 +203,9 @@ class ModbusManager {
             // Store in QuestDB
             questdb.insertData(sensor.id, sensor.name, finalValue);
 
+            // Publish to MQTT
+            mqttManager.publishSensorData(sensor.name, finalValue, sensor.unit);
+
             // Check UCL/LCL Limits
             this.checkLimits(sensor, finalValue);
 
@@ -208,18 +227,39 @@ class ModbusManager {
             // Emit warning status for yellow light
             this.io.emit('sensor_status', { id, status: 'warning', error: errorMessage });
         }
+
+        // Auto-retry connection every 10 failures (approx every 10s if refresh rate is 1s)
+        if (this.failCount[id] % 10 === 0) {
+            console.log(`[Auto-Retry] Attempting to reconnect sensor ID ${id} (${sensor.name})...`);
+            this.reconnect(sensor);
+        }
+    }
+
+    async reconnect(sensor) {
+        // Clear existing state
+        if (this.intervals[sensor.id]) {
+            clearInterval(this.intervals[sensor.id]);
+            delete this.intervals[sensor.id];
+        }
+        
+        // Don't close the shared RTU client if others are using it, 
+        // but we need to re-initialize the poll.
+        // Actually, connectAndPoll handles creating/reusing clients.
+        this.connectAndPoll(sensor);
     }
 
     checkLimits(sensor, value) {
-        const ucl = sensor.ucl;
-        const lcl = sensor.lcl;
+        // Parse limits and treat empty strings as null
+        const ucl = (sensor.ucl !== null && sensor.ucl !== undefined && sensor.ucl !== '') ? parseFloat(sensor.ucl) : null;
+        const lcl = (sensor.lcl !== null && sensor.lcl !== undefined && sensor.lcl !== '') ? parseFloat(sensor.lcl) : null;
+        
         let isOutOfRange = false;
         let message = '';
 
-        if (ucl !== null && ucl !== undefined && value > ucl) {
+        if (ucl !== null && !isNaN(ucl) && value > ucl) {
             isOutOfRange = true;
             message = `Value ${value} exceeded Upper Control Limit (${ucl})`;
-        } else if (lcl !== null && lcl !== undefined && value < lcl) {
+        } else if (lcl !== null && !isNaN(lcl) && value < lcl) {
             isOutOfRange = true;
             message = `Value ${value} dropped below Lower Control Limit (${lcl})`;
         }
@@ -245,6 +285,14 @@ class ModbusManager {
                         warningData.timestamp = new Date().toISOString();
                         warningData.status = 'active';
                         this.io.emit('new_warning', warningData);
+                        
+                        // Emit to system logs for cumulative display
+                        this.io.emit('system_log', {
+                            timestamp: new Date().toLocaleTimeString(),
+                            message: `[ALERT] ${sensor.name}: ${message}`,
+                            type: 'error'
+                        });
+                        
                         console.log(`[Warning] Sensor ${sensor.name} (ID: ${sensor.id}): ${message}`);
                     }
                 });
@@ -258,6 +306,13 @@ class ModbusManager {
                 this.io.emit('warning_cleared', { sensor_id: sensor.id });
                 console.log(`[Status] Sensor ${sensor.name} (ID: ${sensor.id}) returned to normal range.`);
             }
+        }
+    }
+
+    clearWarningLatch(sensorId) {
+        if (this.activeWarnings[sensorId]) {
+            this.activeWarnings[sensorId] = false;
+            console.log(`[ModbusManager] Warning latch cleared for sensor ${sensorId} via manual resolution.`);
         }
     }
 

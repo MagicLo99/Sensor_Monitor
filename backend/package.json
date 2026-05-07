@@ -15,6 +15,7 @@
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "modbus-serial": "^8.0.6",
+    "mqtt": "^5.15.1",
     "socket.io": "^4.7.5",
     "sqlite3": "^5.1.7"
   }

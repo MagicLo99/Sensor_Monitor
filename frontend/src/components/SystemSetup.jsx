@@ -1,13 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { Database, Save, CheckCircle, Monitor, Settings } from 'lucide-react';
+import { Database, Save, CheckCircle, Settings, Zap } from 'lucide-react';
 
 function SystemSetup() {
     const [config, setConfig] = useState({
-        host: '',
-        port: '',
-        user: '',
-        pass: '',
-        dashboard_refresh_interval: '5'
+        questdb_host: '',
+        questdb_port: '',
+        questdb_user: '',
+        questdb_pass: '',
+        mqtt_host: '',
+        mqtt_port: '1883',
+        mqtt_user: '',
+        mqtt_pass: '',
+        mqtt_topic: 'sensors'
     });
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -61,37 +65,6 @@ function SystemSetup() {
             <div className="settings-panel card">
                 <div className="settings-header">
                     <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <Settings size={24} color="var(--accent)" />
-                        System Setup
-                    </h2>
-                    <p style={{ color: 'var(--text-muted)', marginTop: '0.5rem' }}>
-                        Configure global application settings and dashboard behavior.
-                    </p>
-                </div>
-
-                <div className="form-group" style={{ maxWidth: '400px' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <Monitor size={16} />
-                        Dashboard Auto-Refresh Interval (seconds)
-                    </label>
-                    <input
-                        type="number"
-                        name="dashboard_refresh_interval"
-                        className="form-control"
-                        value={config.dashboard_refresh_interval}
-                        onChange={handleChange}
-                        min="1"
-                        required
-                    />
-                    <small style={{ color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                        How often the dashboard syncs with the server to ensure data consistency.
-                    </small>
-                </div>
-            </div>
-
-            <div className="settings-panel card">
-                <div className="settings-header">
-                    <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                         <Database size={24} color="var(--accent)" />
                         Database Configuration
                     </h2>
@@ -101,55 +74,63 @@ function SystemSetup() {
                 </div>
 
                 <form onSubmit={handleSubmit}>
-                    <div className="form-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
+                    {/* QuestDB - 4 columns */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1.5rem', marginBottom: '1.5rem' }}>
                         <div className="form-group">
                             <label>QuestDB Host IP</label>
-                            <input
-                                type="text"
-                                name="host"
-                                className="form-control"
-                                value={config.host}
-                                onChange={handleChange}
-                                placeholder="e.g. 192.168.1.250"
-                                required
-                            />
+                            <input type="text" name="questdb_host" className="form-control" value={config.questdb_host || ''} onChange={handleChange} placeholder="e.g. 192.168.1.250" />
                         </div>
                         <div className="form-group">
                             <label>REST API Port</label>
-                            <input
-                                type="text"
-                                name="port"
-                                className="form-control"
-                                value={config.port}
-                                onChange={handleChange}
-                                placeholder="e.g. 9000"
-                                required
-                            />
+                            <input type="text" name="questdb_port" className="form-control" value={config.questdb_port || ''} onChange={handleChange} placeholder="e.g. 9000" />
                         </div>
-                    </div>
-
-                    <div className="form-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
                         <div className="form-group">
                             <label>Username</label>
-                            <input
-                                type="text"
-                                name="user"
-                                className="form-control"
-                                value={config.user}
-                                onChange={handleChange}
-                                required
-                            />
+                            <input type="text" name="questdb_user" className="form-control" value={config.questdb_user || ''} onChange={handleChange} />
                         </div>
                         <div className="form-group">
                             <label>Password</label>
-                            <input
-                                type="password"
-                                name="pass"
-                                className="form-control"
-                                value={config.pass}
-                                onChange={handleChange}
-                                required
-                            />
+                            <input type="password" name="questdb_pass" className="form-control" value={config.questdb_pass || ''} onChange={handleChange} />
+                        </div>
+                    </div>
+
+                    <div className="settings-header" style={{ marginTop: '2rem', borderTop: '1px solid var(--border)', paddingTop: '1.5rem' }}>
+                        <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <Zap size={24} color="var(--accent)" />
+                            MQTT Configuration
+                        </h2>
+                        <p style={{ color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                            Stream real-time sensor data to an external MQTT broker.
+                        </p>
+                    </div>
+
+                    {/* MQTT - 4 columns */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1.5rem', marginBottom: '1.5rem' }}>
+                        <div className="form-group">
+                            <label>MQTT Broker Host</label>
+                            <input type="text" name="mqtt_host" className="form-control" value={config.mqtt_host || ''} onChange={handleChange} placeholder="e.g. broker.hivemq.com" />
+                        </div>
+                        <div className="form-group">
+                            <label>Broker Port</label>
+                            <input type="text" name="mqtt_port" className="form-control" value={config.mqtt_port || ''} onChange={handleChange} placeholder="e.g. 1883" />
+                        </div>
+                        <div className="form-group">
+                            <label>MQTT Username (Optional)</label>
+                            <input type="text" name="mqtt_user" className="form-control" value={config.mqtt_user || ''} onChange={handleChange} />
+                        </div>
+                        <div className="form-group">
+                            <label>MQTT Password (Optional)</label>
+                            <input type="password" name="mqtt_pass" className="form-control" value={config.mqtt_pass || ''} onChange={handleChange} />
+                        </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1.5rem', marginBottom: '1.5rem' }}>
+                        <div className="form-group">
+                            <label>Base Topic</label>
+                            <input type="text" name="mqtt_topic" className="form-control" value={config.mqtt_topic || ''} onChange={handleChange} placeholder="e.g. sensors" />
+                            <small style={{ color: 'var(--text-muted)', marginTop: '4px', display: 'block', whiteSpace: 'nowrap' }}>
+                                Data will be published to: <code>{config.mqtt_topic || 'sensors'}/[sensor_name]</code>
+                            </small>
                         </div>
                     </div>
 

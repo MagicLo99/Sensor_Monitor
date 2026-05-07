@@ -3,46 +3,57 @@ import { AlertTriangle, CheckCircle, Clock, Info, ShieldAlert, Calendar, Refresh
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 
-function WarningHistory() {
+function WarningHistory({ activeWarnings = [] }) {
     const [warnings, setWarnings] = useState([]);
     const [loading, setLoading] = useState(true);
     const [startDate, setStartDate] = useState(null);
     const [endDate, setEndDate] = useState(null);
     const [editingId, setEditingId] = useState(null);
     const [editValue, setEditValue] = useState(null);
+    const [currentPage, setCurrentPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+    const [totalRecords, setTotalRecords] = useState(0);
+    const [timeRange, setTimeRange] = useState('all');
+    const [filterMode, setFilterMode] = useState('predefined'); // 'predefined' or 'custom'
 
     useEffect(() => {
-        fetchWarnings();
-        // If no custom range is set, we can refresh periodically
-        if (!startDate && !endDate) {
-            const interval = setInterval(fetchWarnings, 10000); 
+        fetchWarnings(currentPage);
+        // If in predefined mode and on first page, refresh periodically
+        if (filterMode === 'predefined' && currentPage === 1) {
+            const interval = setInterval(() => fetchWarnings(1), 10000); 
             return () => clearInterval(interval);
         }
-    }, [startDate, endDate]);
+    }, [startDate, endDate, currentPage, timeRange, filterMode]);
 
-    const fetchWarnings = () => {
+    const fetchWarnings = (page = 1) => {
         let url = 'http://localhost:3000/api/warnings';
         const params = new URLSearchParams();
         
-        if (startDate) {
-            // Format to YYYY-MM-DD 00:00:00
-            const startStr = startDate.toLocaleDateString('en-CA') + ' 00:00:00';
-            params.append('start', startStr);
-        }
-        if (endDate) {
-            // Format to YYYY-MM-DD 23:59:59
-            const endStr = endDate.toLocaleDateString('en-CA') + ' 23:59:59';
-            params.append('end', endStr);
+        params.append('page', page);
+        params.append('limit', 25);
+
+        if (filterMode === 'predefined') {
+            params.append('range', timeRange);
+        } else {
+            if (startDate) {
+                const startStr = startDate.toLocaleDateString('en-CA') + ' ' + startDate.toLocaleTimeString('en-GB');
+                params.append('start', startStr);
+            }
+            if (endDate) {
+                const endStr = endDate.toLocaleDateString('en-CA') + ' ' + endDate.toLocaleTimeString('en-GB');
+                params.append('end', endStr);
+            }
         }
         
-        if (params.toString()) {
-            url += `?${params.toString()}`;
-        }
+        url += `?${params.toString()}`;
 
         fetch(url)
             .then(res => res.json())
-            .then(data => {
+            .then(res => {
+                const data = res.data ? res.data : (Array.isArray(res) ? res : []);
                 setWarnings(data);
+                setTotalPages(res.totalPages || 1);
+                setTotalRecords(res.total || data.length);
                 setLoading(false);
             })
             .catch(err => {
@@ -87,7 +98,7 @@ function WarningHistory() {
 
     if (loading) return <div className="card">Loading warning history...</div>;
 
-    const activeCount = warnings.filter(w => w.status === 'active').length;
+    const activeCount = activeWarnings.length;
 
     return (
         <div className="warning-history">
@@ -105,51 +116,70 @@ function WarningHistory() {
                     <div style={{ 
                         display: 'flex', 
                         alignItems: 'center', 
-                        gap: '0.5rem', 
+                        gap: '1rem', 
                         background: 'rgba(255,255,255,0.05)', 
-                        padding: '0.4rem 0.8rem', 
-                        borderRadius: '8px',
+                        padding: '0.5rem 1rem', 
+                        borderRadius: '12px',
                         border: '1px solid var(--border)'
                     }}>
-                        <Calendar size={16} color="var(--accent)" />
-                        <DatePicker 
-                            selected={startDate}
-                            onChange={(date) => setStartDate(date)}
-                            selectsStart
-                            startDate={startDate}
-                            endDate={endDate}
-                            placeholderText="Start Date"
-                            className="form-control-sm"
-                            dateFormat="yyyy/MM/dd"
-                        />
-                        <span style={{ color: 'var(--text-muted)' }}>-</span>
-                        <DatePicker 
-                            selected={endDate}
-                            onChange={(date) => setEndDate(date)}
-                            selectsEnd
-                            startDate={startDate}
-                            endDate={endDate}
-                            minDate={startDate}
-                            placeholderText="End Date"
-                            className="form-control-sm"
-                            dateFormat="yyyy/MM/dd"
-                        />
-                        {(startDate || endDate) && (
-                            <button 
-                                onClick={() => { setStartDate(null); setEndDate(null); }}
-                                style={{ 
-                                    background: 'none', 
-                                    border: 'none', 
-                                    color: 'var(--text-muted)', 
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center'
-                                }}
-                                title="Clear Filter"
-                            >
-                                <RefreshCcw size={14} />
-                            </button>
-                        )}
+                        <div style={{ display: 'flex', gap: '0.25rem', backgroundColor: 'rgba(0,0,0,0.3)', padding: '0.25rem', borderRadius: '8px' }}>
+                            {['1h', '6h', '24h', '7d', 'all'].map(range => (
+                                <button 
+                                    key={range}
+                                    style={{
+                                        padding: '0.3rem 0.6rem',
+                                        border: 'none',
+                                        borderRadius: '6px',
+                                        cursor: 'pointer',
+                                        backgroundColor: filterMode === 'predefined' && timeRange === range ? 'var(--accent)' : 'transparent',
+                                        color: filterMode === 'predefined' && timeRange === range ? '#fff' : 'var(--text-muted)',
+                                        fontSize: '0.75rem',
+                                        fontWeight: '600'
+                                    }}
+                                    onClick={() => {
+                                        setFilterMode('predefined');
+                                        setTimeRange(range);
+                                        setCurrentPage(1);
+                                    }}
+                                >
+                                    {range.toUpperCase()}
+                                </button>
+                            ))}
+                        </div>
+
+                        <div style={{ width: '1px', height: '20px', background: 'var(--border)' }}></div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Calendar size={14} color="var(--accent)" />
+                            <DatePicker 
+                                selected={startDate}
+                                onChange={(date) => { setStartDate(date); setFilterMode('custom'); setCurrentPage(1); }}
+                                selectsStart
+                                startDate={startDate}
+                                endDate={endDate}
+                                showTimeSelect
+                                timeFormat="HH:mm"
+                                timeIntervals={15}
+                                dateFormat="yyyy/MM/dd HH:mm"
+                                placeholderText="Start Time"
+                                className="form-control-sm"
+                            />
+                            <span style={{ color: 'var(--text-muted)' }}>-</span>
+                            <DatePicker 
+                                selected={endDate}
+                                onChange={(date) => { setEndDate(date); setFilterMode('custom'); setCurrentPage(1); }}
+                                selectsEnd
+                                startDate={startDate}
+                                endDate={endDate}
+                                minDate={startDate}
+                                showTimeSelect
+                                timeFormat="HH:mm"
+                                timeIntervals={15}
+                                dateFormat="yyyy/MM/dd HH:mm"
+                                placeholderText="End Time"
+                                className="form-control-sm"
+                            />
+                        </div>
                     </div>
                     {activeCount > 0 && (
                         <div className="badge danger" style={{ padding: '0.5rem 1rem', borderRadius: '20px', fontSize: '0.9rem' }}>
@@ -162,7 +192,19 @@ function WarningHistory() {
             {warnings.length === 0 ? (
                 <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
                     <CheckCircle size={48} style={{ marginBottom: '1rem', opacity: 0.5 }} />
-                    <p>No warnings recorded yet. Everything looks good!</p>
+                    <p>
+                        {filterMode === 'custom' || timeRange !== 'all' 
+                            ? "No warnings found for the selected time range." 
+                            : "No warnings recorded yet. Everything looks good!"}
+                    </p>
+                    {(filterMode === 'custom' || timeRange !== 'all') && (
+                        <button 
+                            onClick={() => { setTimeRange('all'); setFilterMode('predefined'); setStartDate(null); setEndDate(null); setCurrentPage(1); }}
+                            style={{ marginTop: '1rem', background: 'var(--accent)', color: 'white', border: 'none', padding: '0.5rem 1rem', borderRadius: '4px', cursor: 'pointer' }}
+                        >
+                            Show All History
+                        </button>
+                    )}
                 </div>
             ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -305,6 +347,76 @@ function WarningHistory() {
                             </div>
                         </div>
                     ))}
+                </div>
+            )}
+
+            {totalPages > 1 && (
+                <div style={{ 
+                    display: 'flex', 
+                    justifyContent: 'center', 
+                    alignItems: 'center', 
+                    gap: '1rem', 
+                    marginTop: '2rem',
+                    padding: '1rem'
+                }}>
+                    <button 
+                        onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                        disabled={currentPage === 1}
+                        style={{ 
+                            opacity: currentPage === 1 ? 0.5 : 1,
+                            cursor: currentPage === 1 ? 'not-allowed' : 'pointer'
+                        }}
+                    >
+                        Previous
+                    </button>
+                    
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                            let pageNum;
+                            if (totalPages <= 5) {
+                                pageNum = i + 1;
+                            } else if (currentPage <= 3) {
+                                pageNum = i + 1;
+                            } else if (currentPage >= totalPages - 2) {
+                                pageNum = totalPages - 4 + i;
+                            } else {
+                                pageNum = currentPage - 2 + i;
+                            }
+                            
+                            return (
+                                <button
+                                    key={pageNum}
+                                    onClick={() => setCurrentPage(pageNum)}
+                                    className={currentPage === pageNum ? 'primary' : ''}
+                                    style={{ 
+                                        minWidth: '35px', 
+                                        height: '35px', 
+                                        padding: 0, 
+                                        justifyContent: 'center',
+                                        background: currentPage === pageNum ? 'var(--accent)' : 'var(--bg-secondary)'
+                                    }}
+                                >
+                                    {pageNum}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <button 
+                        onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                        disabled={currentPage === totalPages}
+                        style={{ 
+                            opacity: currentPage === totalPages ? 0.5 : 1,
+                            cursor: currentPage === totalPages ? 'not-allowed' : 'pointer'
+                        }}
+                    >
+                        Next
+                    </button>
+                    
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                        Showing {Math.min((currentPage - 1) * 25 + 1, totalRecords)}-{Math.min(currentPage * 25, totalRecords)} of {totalRecords} records
+                        {warnings.length > 0 && ` (${new Date(warnings[warnings.length - 1].timestamp).toLocaleString()} - ${new Date(warnings[0].timestamp).toLocaleString()})`}
+                    </span>
                 </div>
             )}
         </div>

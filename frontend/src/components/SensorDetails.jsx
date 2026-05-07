@@ -192,7 +192,7 @@ function SensorDetails({ sensor, onBack }) {
             ) : (
                 <div style={{ height: '500px', width: '100%', marginTop: '1rem' }}>
                     <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={history} margin={{ top: 5, right: 20, left: -10, bottom: 0 }}>
+                        <LineChart data={history} margin={{ top: 5, right: 60, left: -10, bottom: 0 }}>
                             <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
                             <XAxis 
                                 dataKey="timeStr" 
@@ -213,10 +213,22 @@ function SensorDetails({ sensor, onBack }) {
                                 itemStyle={{ color: 'var(--text-main)' }}
                             />
                             {sensor.ucl !== null && sensor.ucl !== undefined && sensor.ucl !== '' && (
-                                <ReferenceLine y={Number(sensor.ucl)} stroke="#ef4444" strokeDasharray="3 3" label={{ position: 'right', value: `UCL: ${sensor.ucl}`, fill: '#ef4444', fontSize: 10 }} />
+                                <ReferenceLine 
+                                    y={Number(sensor.ucl)} 
+                                    stroke="#ef4444" 
+                                    strokeDasharray="5 5" 
+                                    strokeWidth={2}
+                                    label={{ position: 'right', value: `UCL: ${sensor.ucl}`, fill: '#ef4444', fontSize: 12, fontWeight: 'bold' }} 
+                                />
                             )}
                             {sensor.lcl !== null && sensor.lcl !== undefined && sensor.lcl !== '' && (
-                                <ReferenceLine y={Number(sensor.lcl)} stroke="#ef4444" strokeDasharray="3 3" label={{ position: 'right', value: `LCL: ${sensor.lcl}`, fill: '#ef4444', fontSize: 10 }} />
+                                <ReferenceLine 
+                                    y={Number(sensor.lcl)} 
+                                    stroke="#ef4444" 
+                                    strokeDasharray="5 5" 
+                                    strokeWidth={2}
+                                    label={{ position: 'right', value: `LCL: ${sensor.lcl}`, fill: '#ef4444', fontSize: 12, fontWeight: 'bold' }} 
+                                />
                             )}
                             <Line 
                                 type={isBoolean ? "stepAfter" : "monotone"} 

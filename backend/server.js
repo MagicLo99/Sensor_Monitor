@@ -3,10 +3,13 @@ const http = require('http');
 const cors = require('cors');
 const os = require('os');
 const net = require('net');
+const fs = require('fs');
+const path = require('path');
 const { Server } = require('socket.io');
 const db = require('./database');
 const ModbusManager = require('./modbusManager');
 const questdb = require('./questdb');
+const mqttManager = require('./mqttManager');
 const FlowEngine = require('./flowEngine');
 
 const app = express();
@@ -43,7 +46,14 @@ console.error = (...args) => {
 };
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
+
+// Setup static folder for uploads
+const uploadsDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir);
+}
+app.use('/uploads', express.static(uploadsDir));
 
 const modbusManager = new ModbusManager(io);
 const flowEngine = new FlowEngine(io);
@@ -113,7 +123,8 @@ app.post('/api/config/db', (req, res) => {
     db.updateDbConfig(config, (err) => {
         if (err) return res.status(500).json({ error: err.message });
         questdb.updateConfig(config);
-        res.json({ message: 'Database configuration updated successfully' });
+        mqttManager.updateConfig(config);
+        res.json({ message: 'System configuration updated successfully' });
     });
 });
 
@@ -277,14 +288,31 @@ app.post('/api/flows/:id/toggle', (req, res) => {
 
 // --- Warnings API ---
 app.get('/api/warnings', (req, res) => {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 25;
+    const offset = (page - 1) * limit;
+
     const options = {
         startDate: req.query.start,
         endDate: req.query.end,
-        limit: req.query.limit ? parseInt(req.query.limit) : 500
+        range: req.query.range,
+        limit: limit,
+        offset: offset
     };
-    db.getWarnings(options, (err, warnings) => {
+
+    db.getWarningsCount(options, (err, total) => {
         if (err) return res.status(500).json({ error: err.message });
-        res.json(warnings);
+        
+        db.getWarnings(options, (err, warnings) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({
+                data: warnings,
+                total: total,
+                page: page,
+                limit: limit,
+                totalPages: Math.ceil(total / limit)
+            });
+        });
     });
 });
 
@@ -297,11 +325,73 @@ app.get('/api/warnings/active', (req, res) => {
 
 app.post('/api/warnings/:id/resolve', (req, res) => {
     const id = parseInt(req.params.id);
-    db.resolveWarning(id, (err) => {
+    db.resolveWarning(id, (err, sensorId) => {
         if (err) return res.status(500).json({ error: err.message });
+        
         io.emit('warning_resolved', { id });
+        
+        // Clear latch in ModbusManager to allow re-triggering if still out of range
+        if (sensorId) {
+            modbusManager.clearWarningLatch(sensorId);
+        }
+        
+        // Add to system logs
+        io.emit('system_log', {
+            timestamp: new Date().toLocaleTimeString(),
+            message: `Warning #${id} has been resolved`,
+            type: 'success'
+        });
+        
         res.json({ message: 'Warning resolved' });
     });
+});
+
+// --- HMI API ---
+app.get('/api/hmi', (req, res) => {
+    db.getHmiWidgets((err, widgets) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json(widgets);
+    });
+});
+
+app.post('/api/hmi', (req, res) => {
+    const widgets = req.body; // Expecting an array
+    db.saveHmiWidgets(widgets, (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: 'HMI layout saved successfully' });
+    });
+});
+
+app.get('/api/hmi/background', (req, res) => {
+    db.db.get(`SELECT value FROM settings WHERE key = 'hmi_background'`, (err, row) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ url: row ? row.value : null });
+    });
+});
+
+app.post('/api/hmi/background', (req, res) => {
+    const { image } = req.body;
+    if (!image) return res.status(400).json({ error: 'No image provided' });
+
+    const matches = image.match(/^data:image\/([a-zA-Z0-9]+);base64,(.+)$/);
+    if (!matches || matches.length !== 3) {
+        return res.status(400).json({ error: 'Invalid base64 string' });
+    }
+
+    const ext = matches[1];
+    const buffer = Buffer.from(matches[2], 'base64');
+    const filename = `hmi_bg.${ext}`;
+    const filepath = path.join(uploadsDir, filename);
+
+    try {
+        fs.writeFileSync(filepath, buffer);
+        db.db.run(`INSERT OR REPLACE INTO settings (key, value) VALUES ('hmi_background', ?)`, [`/uploads/${filename}`], (err) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ message: 'Background uploaded successfully', url: `/uploads/${filename}` });
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
 io.on('connection', (socket) => {
