@@ -6,6 +6,8 @@ const API = 'http://localhost:3000';
 export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
     const logBarHeight = isLogsExpanded ? 250 : 45;
     const toolbarHeight = 55;
+    const [pages, setPages] = useState([]);
+    const [activePageId, setActivePageId] = useState(null);
     const [widgets, setWidgets] = useState([]);
     const [isEditMode, setIsEditMode] = useState(false);
     const [selectedId, setSelectedId] = useState(null);
@@ -14,6 +16,10 @@ export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
     const [bgImage, setBgImage] = useState(null);
     const canvasRef = useRef(null);
 
+    // Page management state
+    const [isAddingPage, setIsAddingPage] = useState(false);
+    const [newPageName, setNewPageName] = useState('');
+
     // Dragging & Resizing state
     const [draggingId, setDraggingId] = useState(null);
     const [resizingId, setResizingId] = useState(null);
@@ -21,7 +27,30 @@ export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
     const [resizeOffset, setResizeOffset] = useState({ x: 0, y: 0, startW: 0, startH: 0 });
 
     useEffect(() => {
-        fetch(`${API}/api/hmi`)
+        fetchPages();
+    }, []);
+
+    const fetchPages = () => {
+        fetch(`${API}/api/hmi/pages`)
+            .then(res => res.json())
+            .then(data => {
+                setPages(data);
+                if (data.length > 0 && !activePageId) {
+                    setActivePageId(data[0].id);
+                }
+            })
+            .catch(err => console.error("Failed to fetch HMI pages", err));
+    };
+
+    useEffect(() => {
+        if (activePageId) {
+            fetchWidgets(activePageId);
+            fetchBackground(activePageId);
+        }
+    }, [activePageId]);
+
+    const fetchWidgets = (pageId) => {
+        fetch(`${API}/api/hmi/${pageId}`)
             .then(res => res.json())
             .then(data => {
                 setWidgets(data.map(w => ({
@@ -30,16 +59,72 @@ export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
                 })));
             })
             .catch(err => console.error("Failed to fetch HMI widgets", err));
+    };
 
-        fetch(`${API}/api/hmi/background`)
+    const fetchBackground = (pageId) => {
+        fetch(`${API}/api/hmi/background/${pageId}`)
             .then(res => res.json())
             .then(data => {
                 if (data.url) setBgImage(`${API}${data.url}?t=${Date.now()}`); // cache bust
+                else setBgImage(null);
             })
             .catch(err => console.error("Failed to fetch HMI background", err));
-    }, []);
+    };
+
+    const handleAddPage = () => {
+        if (!newPageName.trim()) return;
+        fetch(`${API}/api/hmi/pages`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: newPageName })
+        })
+        .then(async res => {
+            const contentType = res.headers.get("content-type");
+            let data;
+            if (contentType && contentType.indexOf("application/json") !== -1) {
+                data = await res.json();
+            } else {
+                const text = await res.text();
+                throw new Error(text || 'Server returned an invalid response');
+            }
+            
+            if (!res.ok) throw new Error(data.error || 'Failed to create page');
+            return data;
+        })
+        .then(data => {
+            setPages(prev => [...prev, data]);
+            setActivePageId(data.id);
+            setNewPageName('');
+            setIsAddingPage(false);
+        })
+        .catch(err => {
+            console.error("Failed to add HMI page", err);
+            alert("Failed to add page: " + err.message);
+        });
+    };
+
+    const handleDeletePage = (id) => {
+        if (!window.confirm("Are you sure you want to delete this page and all its widgets?")) return;
+        fetch(`${API}/api/hmi/pages/${id}`, { method: 'DELETE' })
+            .then(() => {
+                const updatedPages = pages.filter(p => p.id !== id);
+                setPages(updatedPages);
+                if (activePageId === id && updatedPages.length > 0) {
+                    setActivePageId(updatedPages[0].id);
+                } else if (updatedPages.length === 0) {
+                    setActivePageId(null);
+                    setWidgets([]);
+                    setBgImage(null);
+                }
+            })
+            .catch(err => console.error("Failed to delete HMI page", err));
+    };
 
     const handleAddWidget = (sensor, x = 50, y = 50) => {
+        if (!activePageId) {
+            alert("Please select or create a page first.");
+            return;
+        }
         const newWidget = {
             id: Date.now(),
             sensor_id: sensor.id,
@@ -55,6 +140,7 @@ export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
     };
 
     const handleBackgroundUpload = (e) => {
+        if (!activePageId) return;
         const file = e.target.files[0];
         if (!file) return;
 
@@ -62,7 +148,7 @@ export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
         reader.onload = async (event) => {
             const dataUrl = event.target.result;
             try {
-                const res = await fetch(`${API}/api/hmi/background`, {
+                const res = await fetch(`${API}/api/hmi/background/${activePageId}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ image: dataUrl })
@@ -120,6 +206,7 @@ export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
     };
 
     const handleSave = async () => {
+        if (!activePageId) return;
         setIsSaving(true);
         const payload = widgets.map(w => ({
             sensor_id: w.sensor_id,
@@ -133,7 +220,7 @@ export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
         }));
 
         try {
-            const res = await fetch(`${API}/api/hmi`, {
+            const res = await fetch(`${API}/api/hmi/${activePageId}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -225,6 +312,92 @@ export default function HmiEditor({ sensors, sensorData, isLogsExpanded }) {
     return (
         <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: 'calc(100vh - 200px)', overflow: 'hidden' }}>
 
+            {/* Page Selection Bar */}
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.5rem 1rem',
+                background: 'rgba(15, 23, 42, 0.5)',
+                borderBottom: '1px solid var(--border)',
+                overflowX: 'auto',
+                whiteSpace: 'nowrap',
+                scrollbarWidth: 'none'
+            }}>
+                {pages.map(page => (
+                    <div 
+                        key={page.id}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.5rem',
+                            padding: '0.25rem 0.75rem',
+                            borderRadius: '6px',
+                            background: activePageId === page.id ? 'var(--accent)' : 'rgba(255,255,255,0.05)',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s',
+                            border: '1px solid',
+                            borderColor: activePageId === page.id ? 'var(--accent)' : 'transparent'
+                        }}
+                        onClick={() => setActivePageId(page.id)}
+                    >
+                        <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>{page.name}</span>
+                        {isEditMode && pages.length > 1 && (
+                            <button 
+                                onClick={(e) => { e.stopPropagation(); handleDeletePage(page.id); }}
+                                style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', padding: 0, display: 'flex' }}
+                            >
+                                <X size={14} />
+                            </button>
+                        )}
+                    </div>
+                ))}
+                
+                {isEditMode && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        {isAddingPage ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                                <input 
+                                    type="text" 
+                                    value={newPageName} 
+                                    onChange={(e) => setNewPageName(e.target.value)}
+                                    placeholder="Page name..."
+                                    style={{ 
+                                        padding: '0.2rem 0.5rem', 
+                                        borderRadius: '4px', 
+                                        border: '1px solid var(--border)', 
+                                        background: 'rgba(0,0,0,0.2)', 
+                                        color: 'white', 
+                                        fontSize: '0.8rem' 
+                                    }}
+                                    autoFocus
+                                    onKeyDown={(e) => e.key === 'Enter' && handleAddPage()}
+                                />
+                                <button onClick={handleAddPage} className="primary" style={{ padding: '0.2rem 0.5rem', fontSize: '0.7rem' }}>Add</button>
+                                <button onClick={() => setIsAddingPage(false)} style={{ padding: '0.2rem 0.5rem', fontSize: '0.7rem', background: 'none', border: 'none', color: 'var(--text-muted)' }}>Cancel</button>
+                            </div>
+                        ) : (
+                            <button 
+                                onClick={() => setIsAddingPage(true)}
+                                style={{ 
+                                    display: 'flex', 
+                                    alignItems: 'center', 
+                                    gap: '0.25rem', 
+                                    padding: '0.25rem 0.75rem', 
+                                    borderRadius: '6px', 
+                                    background: 'rgba(255,255,255,0.05)', 
+                                    border: '1px dashed var(--border)',
+                                    color: 'var(--text-muted)',
+                                    fontSize: '0.8rem',
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <Plus size={14} /> New Page
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
 
             {/* Toggle Button - fixed above system log */}
             <button

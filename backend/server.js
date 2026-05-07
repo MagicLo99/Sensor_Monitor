@@ -347,29 +347,69 @@ app.post('/api/warnings/:id/resolve', (req, res) => {
 });
 
 // --- HMI API ---
-app.get('/api/hmi', (req, res) => {
-    db.getHmiWidgets((err, widgets) => {
+app.get('/api/hmi/pages', (req, res) => {
+    db.getHmiPages((err, pages) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json(pages);
+    });
+});
+
+app.post('/api/hmi/pages', (req, res) => {
+    const { name } = req.body;
+    console.log(`[HMI] Attempting to create page: "${name || 'New Page'}"`);
+    db.addHmiPage(name || 'New Page', (err, id) => {
+        if (err) {
+            console.error(`[HMI] Error creating page: ${err.message}`);
+            return res.status(500).json({ error: err.message });
+        }
+        console.log(`[HMI] Page created successfully with ID: ${id}`);
+        res.status(201).json({ id, name: name || 'New Page' });
+    });
+});
+
+app.put('/api/hmi/pages/:id', (req, res) => {
+    const id = parseInt(req.params.id);
+    db.updateHmiPage(id, req.body, (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: 'Page updated' });
+    });
+});
+
+app.delete('/api/hmi/pages/:id', (req, res) => {
+    const id = parseInt(req.params.id);
+    db.deleteHmiPage(id, (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ message: 'Page deleted' });
+    });
+});
+
+app.get('/api/hmi/:page_id?', (req, res) => {
+    const pageId = req.params.page_id ? parseInt(req.params.page_id) : null;
+    db.getHmiWidgets(pageId, (err, widgets) => {
         if (err) return res.status(500).json({ error: err.message });
         res.json(widgets);
     });
 });
 
-app.post('/api/hmi', (req, res) => {
+app.post('/api/hmi/:page_id?', (req, res) => {
+    const pageId = req.params.page_id ? parseInt(req.params.page_id) : null;
     const widgets = req.body; // Expecting an array
-    db.saveHmiWidgets(widgets, (err) => {
+    db.saveHmiWidgets(pageId, widgets, (err) => {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ message: 'HMI layout saved successfully' });
     });
 });
 
-app.get('/api/hmi/background', (req, res) => {
-    db.db.get(`SELECT value FROM settings WHERE key = 'hmi_background'`, (err, row) => {
+app.get('/api/hmi/background/:page_id?', (req, res) => {
+    const pageId = req.params.page_id ? parseInt(req.params.page_id) : 1;
+    db.db.get(`SELECT background_url FROM hmi_pages WHERE id = ?`, [pageId], (err, row) => {
         if (err) return res.status(500).json({ error: err.message });
-        res.json({ url: row ? row.value : null });
+        res.json({ url: row ? row.background_url : null });
     });
 });
 
-app.post('/api/hmi/background', (req, res) => {
+app.post('/api/hmi/background/:page_id?', (req, res) => {
+    const pageId = req.params.page_id ? parseInt(req.params.page_id) : 1;
     const { image } = req.body;
     if (!image) return res.status(400).json({ error: 'No image provided' });
 
@@ -380,12 +420,12 @@ app.post('/api/hmi/background', (req, res) => {
 
     const ext = matches[1];
     const buffer = Buffer.from(matches[2], 'base64');
-    const filename = `hmi_bg.${ext}`;
+    const filename = `hmi_bg_${pageId}.${ext}`;
     const filepath = path.join(uploadsDir, filename);
 
     try {
         fs.writeFileSync(filepath, buffer);
-        db.db.run(`INSERT OR REPLACE INTO settings (key, value) VALUES ('hmi_background', ?)`, [`/uploads/${filename}`], (err) => {
+        db.db.run(`UPDATE hmi_pages SET background_url = ? WHERE id = ?`, [`/uploads/${filename}`, pageId], (err) => {
             if (err) return res.status(500).json({ error: err.message });
             res.json({ message: 'Background uploaded successfully', url: `/uploads/${filename}` });
         });

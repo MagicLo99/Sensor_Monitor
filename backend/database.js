@@ -9,6 +9,9 @@ const db = new sqlite3.Database(dbPath, (err) => {
     } else {
         console.log('Connected to the SQLite database.');
         
+        // Enable foreign keys
+        db.run('PRAGMA foreign_keys = ON');
+
         // Create table for sensor configurations
         db.run(`CREATE TABLE IF NOT EXISTS sensors (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -36,7 +39,7 @@ const db = new sqlite3.Database(dbPath, (err) => {
             if (!err) {
                 // Try adding columns for existing databases
                 db.run(`ALTER TABLE sensors ADD COLUMN dataType TEXT DEFAULT 'Int16'`, () => {});
-                db.run(`ALTER TABLE sensors ADD COLUMN multiplier REAL DEFAULT 1.0`, () => {});
+                db.run(`ALTER TABLE sensors ADD COLUMN multiplier REAL DEFAULT '1.0'`, () => {});
                 db.run(`ALTER TABLE sensors ADD COLUMN unit TEXT DEFAULT ''`, () => {});
                 db.run(`ALTER TABLE sensors ADD COLUMN refreshRate INTEGER DEFAULT 1000`, () => {});
                 db.run(`ALTER TABLE sensors ADD COLUMN isOneBased INTEGER DEFAULT 0`, () => {});
@@ -93,39 +96,66 @@ const db = new sqlite3.Database(dbPath, (err) => {
             }
         });
 
-        // Create table for automation flows
-        db.run(`CREATE TABLE IF NOT EXISTS flows (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            enabled INTEGER DEFAULT 1,
-            trigger_sensor_id INTEGER,
-            condition_operator TEXT,
-            condition_value REAL,
-            action_sensor_id INTEGER NOT NULL,
-            action_type TEXT NOT NULL,
-            action_value REAL NOT NULL,
-            last_triggered TEXT,
-            description TEXT,
-            conditions_json TEXT,
-            logic_operator TEXT DEFAULT 'AND'
-        )`, () => {
-            // Add new columns if upgrading from old schema
-            db.run(`ALTER TABLE flows ADD COLUMN conditions_json TEXT`, () => {});
-            db.run(`ALTER TABLE flows ADD COLUMN logic_operator TEXT DEFAULT 'AND'`, () => {});
-        });
+        // Use serialize to ensure tables are created in correct order
+        db.serialize(() => {
+            // Create table for automation flows
+            db.run(`CREATE TABLE IF NOT EXISTS flows (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                enabled INTEGER DEFAULT 1,
+                trigger_sensor_id INTEGER,
+                condition_operator TEXT,
+                condition_value REAL,
+                action_sensor_id INTEGER NOT NULL,
+                action_type TEXT NOT NULL,
+                action_value REAL NOT NULL,
+                last_triggered TEXT,
+                description TEXT,
+                conditions_json TEXT,
+                logic_operator TEXT DEFAULT 'AND'
+            )`, () => {
+                // Add new columns if upgrading from old schema
+                db.run(`ALTER TABLE flows ADD COLUMN conditions_json TEXT`, () => {});
+                db.run(`ALTER TABLE flows ADD COLUMN logic_operator TEXT DEFAULT 'AND'`, () => {});
+            });
 
-        // Create table for HMI widgets
-        db.run(`CREATE TABLE IF NOT EXISTS hmi_widgets (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sensor_id INTEGER,
-            type TEXT NOT NULL, -- 'value', 'label', 'indicator', 'gauge'
-            x REAL NOT NULL,
-            y REAL NOT NULL,
-            w REAL,
-            h REAL,
-            label_text TEXT,
-            settings_json TEXT -- Store color, font size, etc.
-        )`);
+            // Create table for HMI pages
+            db.run(`CREATE TABLE IF NOT EXISTS hmi_pages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                background_url TEXT
+            )`, (err) => {
+                if (!err) {
+                    // Check if we need to create a default page
+                    db.get(`SELECT COUNT(*) as count FROM hmi_pages`, (err, row) => {
+                        if (row && row.count === 0) {
+                            db.get(`SELECT value FROM settings WHERE key = 'hmi_background'`, (err, settingRow) => {
+                                const bg = settingRow ? settingRow.value : null;
+                                db.run(`INSERT INTO hmi_pages (name, background_url) VALUES (?, ?)`, ['Default Page', bg]);
+                            });
+                        }
+                    });
+                }
+            });
+
+            // Create table for HMI widgets
+            db.run(`CREATE TABLE IF NOT EXISTS hmi_widgets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                page_id INTEGER DEFAULT 1,
+                sensor_id INTEGER,
+                type TEXT NOT NULL, -- 'value', 'label', 'indicator', 'gauge'
+                x REAL NOT NULL,
+                y REAL NOT NULL,
+                w REAL,
+                h REAL,
+                label_text TEXT,
+                settings_json TEXT, -- Store color, font size, etc.
+                FOREIGN KEY (page_id) REFERENCES hmi_pages(id) ON DELETE CASCADE
+            )`, () => {
+                // Migration: Add page_id if it doesn't exist
+                db.run(`ALTER TABLE hmi_widgets ADD COLUMN page_id INTEGER DEFAULT 1`, () => {});
+            });
+        });
     }
 });
 
@@ -449,24 +479,54 @@ function resolveAllWarningsForSensor(sensorId, callback) {
     });
 }
 
-function getHmiWidgets(callback) {
-    db.all(`SELECT * FROM hmi_widgets`, [], (err, rows) => {
+function getHmiPages(callback) {
+    db.all(`SELECT * FROM hmi_pages`, [], (err, rows) => {
         callback(err, rows);
     });
 }
 
-function saveHmiWidgets(widgets, callback) {
+function addHmiPage(name, callback) {
+    db.run(`INSERT INTO hmi_pages (name) VALUES (?)`, [name], function(err) {
+        callback(err, this ? this.lastID : null);
+    });
+}
+
+function updateHmiPage(id, page, callback) {
+    const sql = `UPDATE hmi_pages SET name = ?, background_url = ? WHERE id = ?`;
+    db.run(sql, [page.name, page.background_url, id], function(err) {
+        callback(err, this ? this.changes : null);
+    });
+}
+
+function deleteHmiPage(id, callback) {
+    db.serialize(() => {
+        db.run(`DELETE FROM hmi_widgets WHERE page_id = ?`, [id]);
+        db.run(`DELETE FROM hmi_pages WHERE id = ?`, [id], function(err) {
+            callback(err, this ? this.changes : null);
+        });
+    });
+}
+
+function getHmiWidgets(pageId, callback) {
+    const pid = pageId || 1;
+    db.all(`SELECT * FROM hmi_widgets WHERE page_id = ?`, [pid], (err, rows) => {
+        callback(err, rows);
+    });
+}
+
+function saveHmiWidgets(pageId, widgets, callback) {
+    const pid = pageId || 1;
     // We clear and re-save for simplicity in layout management
-    db.run(`DELETE FROM hmi_widgets`, [], (err) => {
+    db.run(`DELETE FROM hmi_widgets WHERE page_id = ?`, [pid], (err) => {
         if (err) return callback(err);
         
         if (widgets.length === 0) return callback(null);
         
-        const placeholder = widgets.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-        const sql = `INSERT INTO hmi_widgets (sensor_id, type, x, y, w, h, label_text, settings_json) VALUES ${placeholder}`;
+        const placeholder = widgets.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+        const sql = `INSERT INTO hmi_widgets (page_id, sensor_id, type, x, y, w, h, label_text, settings_json) VALUES ${placeholder}`;
         const params = [];
         widgets.forEach(w => {
-            params.push(w.sensor_id, w.type, w.x, w.y, w.w, w.h, w.label_text, w.settings_json);
+            params.push(pid, w.sensor_id, w.type, w.x, w.y, w.w, w.h, w.label_text, w.settings_json);
         });
         
         db.run(sql, params, function(err) {
@@ -496,6 +556,10 @@ module.exports = {
     resolveWarning,
     resolveAllWarningsForSensor,
     getWarningsCount,
+    getHmiPages,
+    addHmiPage,
+    updateHmiPage,
+    deleteHmiPage,
     getHmiWidgets,
     saveHmiWidgets
 };
