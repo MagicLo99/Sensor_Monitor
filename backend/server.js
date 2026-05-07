@@ -87,6 +87,35 @@ io.emit = (event, ...args) => {
 };
 
 // API Routes
+app.post('/api/auth/login', (req, res) => {
+    const { password } = req.body;
+    db.db.get(`SELECT value FROM settings WHERE key = 'admin_password'`, [], (err, row) => {
+        if (err) return res.status(500).json({ error: err.message });
+        if (!row) return res.status(404).json({ error: 'Password not configured' });
+        
+        if (row.value === password) {
+            res.json({ success: true, message: 'Login successful' });
+        } else {
+            res.status(401).json({ success: false, error: 'Invalid password' });
+        }
+    });
+});
+
+app.post('/api/auth/change-password', (req, res) => {
+    const { currentPassword, newPassword } = req.body;
+    db.db.get(`SELECT value FROM settings WHERE key = 'admin_password'`, [], (err, row) => {
+        if (err) return res.status(500).json({ error: err.message });
+        if (row && row.value !== currentPassword) {
+            return res.status(401).json({ error: 'Current password incorrect' });
+        }
+        
+        db.db.run(`UPDATE settings SET value = ? WHERE key = 'admin_password'`, [newPassword], function(err) {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ message: 'Password updated successfully' });
+        });
+    });
+});
+
 app.get('/api/sensors', (req, res) => {
     db.getSensors((err, sensors) => {
         if (err) return res.status(500).json({ error: err.message });

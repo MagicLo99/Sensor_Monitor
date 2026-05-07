@@ -58,6 +58,55 @@ function SystemSetup() {
         setConfig(prev => ({ ...prev, [name]: value }));
     };
 
+    const [passwordData, setPasswordData] = useState({
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: ''
+    });
+    const [passwordMessage, setPasswordMessage] = useState({ text: '', type: '' });
+    const [passwordSaving, setPasswordSaving] = useState(false);
+
+    const handlePasswordChange = (e) => {
+        const { name, value } = e.target;
+        setPasswordData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handlePasswordSubmit = (e) => {
+        e.preventDefault();
+        if (passwordData.newPassword !== passwordData.confirmPassword) {
+            setPasswordMessage({ text: 'New passwords do not match', type: 'error' });
+            return;
+        }
+
+        setPasswordSaving(true);
+        setPasswordMessage({ text: '', type: '' });
+
+        fetch('http://localhost:3000/api/auth/change-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                currentPassword: passwordData.currentPassword,
+                newPassword: passwordData.newPassword
+            })
+        })
+            .then(res => res.json())
+            .then(data => {
+                setPasswordSaving(false);
+                if (data.error) {
+                    setPasswordMessage({ text: data.error, type: 'error' });
+                } else {
+                    setPasswordMessage({ text: 'Password updated successfully!', type: 'success' });
+                    setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
+                    setTimeout(() => setPasswordMessage({ text: '', type: '' }), 3000);
+                }
+            })
+            .catch(err => {
+                console.error('Error changing password:', err);
+                setPasswordSaving(false);
+                setPasswordMessage({ text: 'Error changing password', type: 'error' });
+            });
+    };
+
     if (loading) return <div className="card">Loading system setup...</div>;
 
     return (
@@ -74,6 +123,7 @@ function SystemSetup() {
                 </div>
 
                 <form onSubmit={handleSubmit}>
+                    {/* ... QuestDB and MQTT fields remain same ... */}
                     {/* QuestDB - 4 columns */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1.5rem', marginBottom: '1.5rem' }}>
                         <div className="form-group">
@@ -144,6 +194,75 @@ function SystemSetup() {
                         <button type="submit" className="primary" disabled={saving} style={{ marginLeft: 'auto' }}>
                             <Save size={18} />
                             {saving ? 'Saving...' : 'Save All Setup'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div className="settings-panel card">
+                <div className="settings-header">
+                    <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        <Settings size={24} color="var(--accent)" />
+                        Security Configuration
+                    </h2>
+                    <p style={{ color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                        Update the administrator password for accessing the dashboard.
+                    </p>
+                </div>
+
+                <form onSubmit={handlePasswordSubmit}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.5rem', marginBottom: '1.5rem' }}>
+                        <div className="form-group">
+                            <label>Current Password</label>
+                            <input 
+                                type="password" 
+                                name="currentPassword" 
+                                className="form-control" 
+                                value={passwordData.currentPassword} 
+                                onChange={handlePasswordChange} 
+                                required 
+                            />
+                        </div>
+                        <div className="form-group">
+                            <label>New Password</label>
+                            <input 
+                                type="password" 
+                                name="newPassword" 
+                                className="form-control" 
+                                value={passwordData.newPassword} 
+                                onChange={handlePasswordChange} 
+                                required 
+                            />
+                        </div>
+                        <div className="form-group">
+                            <label>Confirm New Password</label>
+                            <input 
+                                type="password" 
+                                name="confirmPassword" 
+                                className="form-control" 
+                                value={passwordData.confirmPassword} 
+                                onChange={handlePasswordChange} 
+                                required 
+                            />
+                        </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
+                        {passwordMessage.text && (
+                            <span style={{ 
+                                display: 'flex', 
+                                alignItems: 'center', 
+                                gap: '0.5rem', 
+                                color: passwordMessage.type === 'error' ? 'var(--danger)' : 'var(--success)', 
+                                fontWeight: '500' 
+                            }}>
+                                {passwordMessage.type === 'success' && <CheckCircle size={18} />}
+                                {passwordMessage.text}
+                            </span>
+                        )}
+                        <button type="submit" className="primary" disabled={passwordSaving} style={{ marginLeft: 'auto' }}>
+                            <Save size={18} />
+                            {passwordSaving ? 'Updating...' : 'Update Password'}
                         </button>
                     </div>
                 </form>

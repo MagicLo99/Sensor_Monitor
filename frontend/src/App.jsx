@@ -7,9 +7,11 @@ import SystemSetup from './components/SystemSetup';
 import FlowEditor from './components/FlowEditor';
 import WarningHistory from './components/WarningHistory';
 import HmiEditor from './components/HmiEditor';
+import LoginPage from './components/LoginPage';
 import io from 'socket.io-client';
 
 function App() {
+  const [isLoggedIn, setIsLoggedIn] = useState(localStorage.getItem('isLoggedIn') === 'true');
   const [currentView, setCurrentView] = useState('dashboard');
   const [sensors, setSensors] = useState([]);
   const [sensorData, setSensorData] = useState({});
@@ -17,6 +19,16 @@ function App() {
   const [logs, setLogs] = useState([]);
   const [isLogsExpanded, setIsLogsExpanded] = useState(false);
   const [activeWarnings, setActiveWarnings] = useState([]);
+
+  const handleLogin = () => {
+    setIsLoggedIn(true);
+    localStorage.setItem('isLoggedIn', 'true');
+  };
+
+  const handleLogout = () => {
+    setIsLoggedIn(false);
+    localStorage.removeItem('isLoggedIn');
+  };
 
   const fetchSensors = async () => {
     try {
@@ -29,6 +41,8 @@ function App() {
   };
 
   useEffect(() => {
+    if (!isLoggedIn) return;
+
     // Fetch initial data
     fetchSensors();
     
@@ -96,7 +110,7 @@ function App() {
     });
 
     return () => newSocket.close();
-  }, []);
+  }, [isLoggedIn]);
 
 
 
@@ -166,6 +180,10 @@ function App() {
     }
   };
 
+  if (!isLoggedIn) {
+    return <LoginPage onLogin={handleLogin} />;
+  }
+
   return (
     <div className="app-container" style={{
       paddingBottom: currentView === 'hmi' ? (isLogsExpanded ? `${250 + 55 + 10}px` : `${45 + 55 + 10}px`) : (isLogsExpanded ? '280px' : '80px'),
@@ -234,6 +252,12 @@ function App() {
                 {activeWarnings.length}
               </span>
             )}
+          </button>
+          <button 
+            onClick={handleLogout}
+            style={{ marginLeft: 'auto', background: 'rgba(239, 68, 68, 0.1)', color: 'var(--danger)', border: '1px solid rgba(239, 68, 68, 0.2)' }}
+          >
+            <Info size={18} /> Logout
           </button>
         </div>
       </header>

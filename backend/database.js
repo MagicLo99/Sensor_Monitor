@@ -84,7 +84,8 @@ const db = new sqlite3.Database(dbPath, (err) => {
                     ['mqtt_port', '1883'],
                     ['mqtt_user', ''],
                     ['mqtt_pass', ''],
-                    ['mqtt_topic', 'sensors']
+                    ['mqtt_topic', 'sensors'],
+                    ['admin_password', '123456']
                 ];
                 
                 defaults.forEach(([key, val]) => {
@@ -257,7 +258,7 @@ function toggleSensorActive(id, isActive, callback) {
 }
 
 function getDbConfig(callback) {
-    db.all(`SELECT * FROM settings WHERE key LIKE 'questdb_%' OR key LIKE 'mqtt_%'`, [], (err, rows) => {
+    db.all(`SELECT * FROM settings WHERE key LIKE 'questdb_%' OR key LIKE 'mqtt_%' OR key = 'admin_password'`, [], (err, rows) => {
         if (err) return callback(err);
         const config = {};
         rows.forEach(row => {

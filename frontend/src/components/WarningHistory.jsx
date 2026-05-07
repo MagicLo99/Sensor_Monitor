@@ -190,8 +190,8 @@ function WarningHistory({ activeWarnings = [] }) {
             </div>
 
             {warnings.length === 0 ? (
-                <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-                    <CheckCircle size={48} style={{ marginBottom: '1rem', opacity: 0.5 }} />
+                <div className="card" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                    <CheckCircle size={40} style={{ marginBottom: '0.75rem', opacity: 0.5 }} />
                     <p>
                         {filterMode === 'custom' || timeRange !== 'all' 
                             ? "No warnings found for the selected time range." 
@@ -200,38 +200,39 @@ function WarningHistory({ activeWarnings = [] }) {
                     {(filterMode === 'custom' || timeRange !== 'all') && (
                         <button 
                             onClick={() => { setTimeRange('all'); setFilterMode('predefined'); setStartDate(null); setEndDate(null); setCurrentPage(1); }}
-                            style={{ marginTop: '1rem', background: 'var(--accent)', color: 'white', border: 'none', padding: '0.5rem 1rem', borderRadius: '4px', cursor: 'pointer' }}
+                            style={{ marginTop: '0.75rem', background: 'var(--accent)', color: 'white', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: 'pointer', fontSize: '0.85rem' }}
                         >
                             Show All History
                         </button>
                     )}
                 </div>
             ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                     {warnings.map(warning => (
                         <div 
                             key={warning.id} 
                             className={`card warning-card ${warning.status}`} 
                             style={{ 
-                                borderLeft: `4px solid ${warning.status === 'active' ? 'var(--danger)' : 'var(--success)'}`,
-                                position: 'relative'
+                                borderLeft: `3px solid ${warning.status === 'active' ? 'var(--danger)' : 'var(--success)'}`,
+                                position: 'relative',
+                                padding: '1rem'
                             }}
                         >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                <div style={{ display: 'flex', gap: '1rem' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                                     <div style={{ 
                                         background: warning.status === 'active' ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)',
                                         color: warning.status === 'active' ? 'var(--danger)' : 'var(--success)',
-                                        padding: '0.75rem',
-                                        borderRadius: '12px'
+                                        padding: '0.5rem',
+                                        borderRadius: '8px'
                                     }}>
-                                        {warning.status === 'active' ? <AlertTriangle size={24} /> : <CheckCircle size={24} />}
+                                        {warning.status === 'active' ? <AlertTriangle size={18} /> : <CheckCircle size={18} />}
                                     </div>
                                     <div>
-                                        <h3 style={{ margin: 0, fontSize: '1.1rem' }}>{warning.sensor_name}</h3>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.4rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                                                <Clock size={14} />
+                                        <h3 style={{ margin: 0, fontSize: '1rem' }}>{warning.sensor_name}</h3>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.1rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+                                                <Clock size={12} />
                                                 {new Date(warning.timestamp).toLocaleString()}
                                             </span>
                                             <span style={{ 
@@ -250,8 +251,8 @@ function WarningHistory({ activeWarnings = [] }) {
                                         onClick={() => handleResolve(warning.id)}
                                         className="success-btn"
                                         style={{ 
-                                            padding: '0.5rem 1rem', 
-                                            fontSize: '0.85rem',
+                                            padding: '0.4rem 0.8rem', 
+                                            fontSize: '0.75rem',
                                             background: 'var(--success)',
                                             color: 'white',
                                             border: 'none',
@@ -259,19 +260,19 @@ function WarningHistory({ activeWarnings = [] }) {
                                             cursor: 'pointer',
                                             display: 'flex',
                                             alignItems: 'center',
-                                            gap: '0.5rem'
+                                            gap: '0.4rem'
                                         }}
                                     >
-                                        <CheckCircle size={16} />
-                                        Mark as Resolved
+                                        <CheckCircle size={14} />
+                                        Resolve
                                     </button>
                                 )}
                             </div>
 
-                            <div style={{ marginTop: '1.5rem', display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '2rem' }}>
-                                <div style={{ background: 'var(--bg-secondary)', padding: '1rem', borderRadius: '8px' }}>
-                                    <p style={{ margin: '0 0 0.5rem 0', fontWeight: '600', fontSize: '0.8rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Details</p>
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                            <div style={{ marginTop: '0.75rem', display: 'grid', gridTemplateColumns: '150px 1fr', gap: '1rem' }}>
+                                <div style={{ background: 'var(--bg-secondary)', padding: '0.6rem', borderRadius: '6px' }}>
+                                    <p style={{ margin: '0 0 0.4rem 0', fontWeight: '600', fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Details</p>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.8rem' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                                             <span>Reading:</span>
                                             <span style={{ fontWeight: '600', color: 'var(--danger)' }}>{warning.value}</span>
@@ -291,9 +292,9 @@ function WarningHistory({ activeWarnings = [] }) {
                                     </div>
                                 </div>
                                 <div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                                        <p style={{ margin: 0, fontWeight: '600', fontSize: '0.8rem', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                                            <Info size={14} />
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
+                                        <p style={{ margin: 0, fontWeight: '600', fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                            <Info size={12} />
                                             Remedial Process
                                         </p>
                                         <button 
@@ -302,45 +303,46 @@ function WarningHistory({ activeWarnings = [] }) {
                                                 background: 'none', 
                                                 border: 'none', 
                                                 color: 'var(--accent)', 
-                                                fontSize: '0.75rem', 
+                                                fontSize: '0.7rem', 
                                                 cursor: 'pointer',
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 gap: '0.2rem'
                                             }}
                                         >
-                                            <Edit2 size={12} /> {editingId === warning.id ? 'Cancel' : 'Edit SOP'}
+                                            <Edit2 size={10} /> {editingId === warning.id ? 'Cancel' : 'Edit'}
                                         </button>
                                     </div>
                                     
                                     {editingId === warning.id ? (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                                             <textarea 
                                                 className="form-control"
                                                 value={editValue !== null ? editValue : warning.remedial_action}
                                                 onChange={(e) => setEditValue(e.target.value)}
-                                                rows="3"
-                                                style={{ fontSize: '0.9rem', width: '100%' }}
+                                                rows="2"
+                                                style={{ fontSize: '0.8rem', width: '100%', padding: '0.4rem' }}
                                             />
                                             <button 
                                                 className="primary" 
-                                                style={{ padding: '0.4rem', fontSize: '0.8rem' }}
+                                                style={{ padding: '0.3rem', fontSize: '0.75rem' }}
                                                 onClick={() => handleUpdateSOP(warning.sensor_id, warning.id)}
                                             >
-                                                Save SOP
+                                                Save
                                             </button>
                                         </div>
                                     ) : (
                                         <p style={{ 
                                             margin: 0, 
-                                            lineHeight: '1.6', 
+                                            lineHeight: '1.4', 
                                             color: 'var(--text-main)',
-                                            background: 'rgba(59, 130, 246, 0.05)',
-                                            padding: '1rem',
-                                            borderRadius: '8px',
-                                            border: '1px dashed rgba(59, 130, 246, 0.2)'
+                                            background: 'rgba(59, 130, 246, 0.03)',
+                                            padding: '0.6rem',
+                                            borderRadius: '6px',
+                                            border: '1px dashed rgba(59, 130, 246, 0.15)',
+                                            fontSize: '0.85rem'
                                         }}>
-                                            {warning.remedial_action || "No specific remedial action defined."}
+                                            {warning.remedial_action || "No action defined."}
                                         </p>
                                     )}
                                 </div>
